@@ -23,7 +23,8 @@ em++ cpp/compute.cpp \
   -sEXPORT_ES6 \
   -sENVIRONMENT=web \
   -sALLOW_MEMORY_GROWTH \
-  -sEXPORTED_FUNCTIONS=_add_scaled,_malloc,_free \
+  -lembind \
+  --no-entry \
   -o public/wasm/compute.js
 
 echo "built public/wasm/compute.js and public/wasm/compute.wasm"

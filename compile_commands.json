@@ -1,0 +1,31 @@
+[
+  {
+    "directory": "C:\\Users\\Asus\\proj\\wasm-webapp",
+    "file": "cpp/compute.cpp",
+    "arguments": [
+      "C:\\Users\\Asus\\emsdk\\upstream\\bin\\clang++.exe",
+      "-xc++",
+      "cpp/compute.cpp",
+      "--driver-mode=g++",
+      "--target=wasm32-unknown-emscripten",
+      "-fignore-exceptions",
+      "--sysroot=C:\\Users\\Asus\\emsdk\\upstream\\emscripten\\cache\\sysroot",
+      "-Icpp",
+      "-isystem",
+      "C:\\Users\\Asus\\emsdk\\upstream\\emscripten\\cache\\sysroot\\include\\fakesdl",
+      "-isystem",
+      "C:\\Users\\Asus\\emsdk\\upstream\\emscripten\\cache\\sysroot\\include\\compat",
+      "-isystem",
+      "C:\\Users\\Asus\\emsdk\\upstream\\emscripten\\cache\\sysroot\\include\\c++\\v1",
+      "-isystem",
+      "C:\\Users\\Asus\\emsdk\\upstream\\lib\\clang\\24\\include",
+      "-isystem",
+      "C:\\Users\\Asus\\emsdk\\upstream\\emscripten\\cache\\sysroot\\include",
+      "-D__EMSCRIPTEN__",
+      "-std=c++17",
+      "-O3",
+      "-flto=full",
+      "-c"
+    ]
+  }
+]
