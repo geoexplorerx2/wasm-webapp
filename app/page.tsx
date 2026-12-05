@@ -10,8 +10,22 @@ type Counter = {
   delete: () => void;
 };
 
+// The shape of the `Module` object returned by `await createModule()`.
 type ComputeModule = {
+  // A free function: `mod.add_scaled(2, 3, 10)`.
   add_scaled: (a: number, b: number, scale: number) => number;
+
+  // A CONSTRUCT SIGNATURE — this types `Counter` as a class constructor,
+  // not an instance. It reads:
+  //
+  //   new (start?: number) => Counter
+  //   └─┬─┘ └─────┬─────┘    └──┬───┘
+  //     │         │             └─ returns a `Counter` instance
+  //     │         └─ parameter list: `start` is optional (`?`) and a `number`
+  //     └─ must be called with the `new` keyword
+  //
+  // So usage is: `const c = new mod.Counter(42);`
+  // (The optional `start?` mirrors the C++ default arg `Counter(int start = 0)`.)
   Counter: new (start?: number) => Counter;
 };
 
@@ -24,7 +38,18 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // useRef holds a value in a mutable `{ current }` box that SURVIVES
+  // re-renders, but — unlike useState — writing to `.current` does NOT
+  // re-render the component. That's exactly what we want for the WASM module:
+  //
+  //   - It's loaded ONCE, asynchronously (in useEffect below).
+  //   - Event handlers (the buttons) need to reach it again later.
+  //   - Loading/storing it must not cause a re-render.
+  //
+  // `<ComputeModule | null>` = ".current is a loaded module, or null
+  // before it's ready". `(null)` is the starting value (not loaded yet).
   const moduleRef = useRef<ComputeModule | null>(null);
+  // Same idea, but for the Counter object (a single shared instance).
   const counterRef = useRef<Counter | null>(null);
 
   useEffect(() => {
@@ -42,7 +67,8 @@ export default function Home() {
         const mod = (await createModule()) as ComputeModule;
         if (cancelled) return;
 
-        moduleRef.current = mod;
+        moduleRef.current = mod;   // STORE the loaded module into the ref so
+                                   // the buttons can use it later.
         const counter = new mod.Counter(0);
         counterRef.current = counter;
 
@@ -66,8 +92,8 @@ export default function Home() {
   }, []);
 
   const compute = useCallback(() => {
-    const mod = moduleRef.current;
-    if (!mod) return;
+    const mod = moduleRef.current; // READ the module back out of the ref.
+    if (!mod) return;              // Guard: if not loaded yet, do nothing.
     setError(null);
     setResult(mod.add_scaled(a, b, scale));
   }, [a, b, scale]);
