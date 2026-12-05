@@ -105,12 +105,33 @@ wasm-webapp/
 └── tsconfig.json
 ```
 
-## Adding more C++ functions
+## Adding more C++ functions and classes
 
-1. Add the function to `cpp/compute.cpp` (wrap it in `extern "C"`).
-2. List its name in `-sEXPORTED_FUNCTIONS` in `scripts/build-wasm.sh`.
+Bindings to JavaScript are declared with **embind** in `cpp/compute.cpp` (see the
+`EMSCRIPTEN_BINDINGS(compute) { ... }` block).
+
+1. Add the function or class to `cpp/compute.cpp`.
+2. Register it in `EMSCRIPTEN_BINDINGS(compute)`:
+
+   ```cpp
+   // a free function
+   emscripten::function("foo", &foo);
+
+   // a class with a constructor and methods
+   emscripten::class_<Bar>("Bar")
+       .constructor<int>()
+       .function("method", &Bar::method);
+   ```
+
 3. Run `npm run build:wasm`.
-4. Call it from the app with a `_` prefix (a C function `foo` becomes `mod._foo`).
+4. Call it from the app (no `_` prefix):
+
+   ```ts
+   mod.foo(...);
+   const bar = new mod.Bar(42);
+   bar.method();
+   bar.delete(); // free the C++ object when done
+   ```
 
 ## Troubleshooting
 

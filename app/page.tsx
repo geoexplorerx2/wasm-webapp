@@ -2,10 +2,17 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+type Counter = {
+  increment: (by?: number) => void;
+  decrement: (by?: number) => void;
+  reset: (to?: number) => void;
+  getValue: () => number;
+  delete: () => void;
+};
+
 type ComputeModule = {
-  _add_scaled: (a: number, b: number, scale: number) => number;
-  _malloc: (size: number) => number;
-  _free: (ptr: number) => void;
+  add_scaled: (a: number, b: number, scale: number) => number;
+  Counter: new (start?: number) => Counter;
 };
 
 export default function Home() {
@@ -13,10 +20,12 @@ export default function Home() {
   const [b, setB] = useState(3);
   const [scale, setScale] = useState(10);
   const [result, setResult] = useState<number | null>(null);
+  const [count, setCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const moduleRef = useRef<ComputeModule | null>(null);
+  const counterRef = useRef<Counter | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -32,8 +41,13 @@ export default function Home() {
         );
         const mod = (await createModule()) as ComputeModule;
         if (cancelled) return;
+
         moduleRef.current = mod;
-        setResult(mod._add_scaled(a, b, scale));
+        const counter = new mod.Counter(0);
+        counterRef.current = counter;
+
+        setCount(counter.getValue());
+        setResult(mod.add_scaled(a, b, scale));
       } catch (e) {
         if (!cancelled) {
           setError(e instanceof Error ? e.message : String(e));
@@ -45,6 +59,8 @@ export default function Home() {
 
     return () => {
       cancelled = true;
+      counterRef.current?.delete();
+      counterRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -53,8 +69,23 @@ export default function Home() {
     const mod = moduleRef.current;
     if (!mod) return;
     setError(null);
-    setResult(mod._add_scaled(a, b, scale));
+    setResult(mod.add_scaled(a, b, scale));
   }, [a, b, scale]);
+
+  const increment = useCallback(() => {
+    counterRef.current?.increment(1);
+    setCount(counterRef.current?.getValue() ?? null);
+  }, []);
+
+  const decrement = useCallback(() => {
+    counterRef.current?.decrement(1);
+    setCount(counterRef.current?.getValue() ?? null);
+  }, []);
+
+  const reset = useCallback(() => {
+    counterRef.current?.reset(0);
+    setCount(counterRef.current?.getValue() ?? null);
+  }, []);
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-zinc-50 px-6 font-sans dark:bg-black">
@@ -64,50 +95,88 @@ export default function Home() {
             WebAssembly demo
           </h1>
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
-            Calls <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.85em] dark:bg-white/[.08]">add_scaled(a, b, scale) = (a + b) × scale</code>{" "}
-            compiled from <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.85em] dark:bg-white/[.08]">cpp/compute.cpp</code>.
+            C++ functions and classes compiled from{" "}
+            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.85em] dark:bg-white/[.08]">
+              cpp/compute.cpp
+            </code>{" "}
+            with Emscripten (embind).
           </p>
         </div>
 
-        <div className="grid grid-cols-3 gap-4">
-          {[
-            { label: "a", value: a, set: setA },
-            { label: "b", value: b, set: setB },
-            { label: "scale", value: scale, set: setScale },
-          ].map(({ label, value, set }) => (
-            <label key={label} className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
-                {label}
-              </span>
-              <input
-                type="number"
-                value={value}
-                onChange={(e) => set(Number(e.target.value))}
-                className="h-12 rounded-lg border border-zinc-300 bg-white px-3 text-lg tabular-nums text-black outline-none focus:border-foreground focus:ring-2 focus:ring-zinc-300 dark:border-white/15 dark:bg-black dark:text-white dark:focus:ring-white/20"
-              />
-            </label>
-          ))}
-        </div>
+        {error && (
+          <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-400">
+            Failed to load WASM: {error}
+          </div>
+        )}
 
-        <button
-          onClick={compute}
-          disabled={loading || !!error}
-          className="h-12 rounded-full bg-foreground px-5 font-medium text-background transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          {loading ? "Loading WASM…" : "Compute"}
-        </button>
-
-        <div className="rounded-lg border border-dashed border-zinc-300 p-4 text-center dark:border-white/15">
-          {error ? (
-            <p className="text-sm text-red-600 dark:text-red-400">
-              Failed to load WASM: {error}
-            </p>
-          ) : (
-            <p className="text-3xl font-semibold tabular-nums text-black dark:text-white">
+        <section className="flex flex-col gap-4">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+            Free function
+          </h2>
+          <div className="grid grid-cols-3 gap-4">
+            {[
+              { label: "a", value: a, set: setA },
+              { label: "b", value: b, set: setB },
+              { label: "scale", value: scale, set: setScale },
+            ].map(({ label, value, set }) => (
+              <label key={label} className="flex flex-col gap-1.5">
+                <span className="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                  {label}
+                </span>
+                <input
+                  type="number"
+                  value={value}
+                  onChange={(e) => set(Number(e.target.value))}
+                  className="h-12 rounded-lg border border-zinc-300 bg-white px-3 text-lg tabular-nums text-black outline-none focus:border-foreground focus:ring-2 focus:ring-zinc-300 dark:border-white/15 dark:bg-black dark:text-white dark:focus:ring-white/20"
+                />
+              </label>
+            ))}
+          </div>
+          <div className="flex items-center gap-4">
+            <button
+              onClick={compute}
+              disabled={loading || !!error}
+              className="h-12 flex-1 rounded-full bg-foreground px-5 font-medium text-background transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {loading ? "Loading WASM…" : "Compute"}
+            </button>
+            <p className="text-2xl font-semibold tabular-nums text-black dark:text-white">
               {result ?? "—"}
             </p>
-          )}
-        </div>
+          </div>
+        </section>
+
+        <section className="flex flex-col gap-4 border-t border-zinc-200 pt-6 dark:border-white/10">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+            Class (Counter)
+          </h2>
+          <p className="text-4xl font-semibold tabular-nums text-black dark:text-white">
+            {count ?? "—"}
+          </p>
+          <div className="flex gap-3">
+            <button
+              onClick={decrement}
+              disabled={loading || !!error}
+              className="h-12 flex-1 rounded-full border border-solid border-black/[.08] font-medium transition-colors hover:border-transparent hover:bg-black/[.06] disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/[.145] dark:hover:bg-white/[.08]"
+            >
+              −1
+            </button>
+            <button
+              onClick={reset}
+              disabled={loading || !!error}
+              className="h-12 flex-1 rounded-full border border-solid border-black/[.08] font-medium transition-colors hover:border-transparent hover:bg-black/[.06] disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/[.145] dark:hover:bg-white/[.08]"
+            >
+              Reset
+            </button>
+            <button
+              onClick={increment}
+              disabled={loading || !!error}
+              className="h-12 flex-1 rounded-full bg-foreground font-medium text-background transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              +1
+            </button>
+          </div>
+        </section>
       </main>
     </div>
   );
