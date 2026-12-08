@@ -1,6 +1,38 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, use, useCallback, useEffect, useRef, useState } from "react";
+import { browser } from "react-dom";
+
+/**
+ * ============================================================================
+ * WHY THIS FILE WAS RESTRUCTURED (the hydration error, explained)
+ * ============================================================================
+ *
+ * This page calls WebAssembly that can ONLY run in the browser:
+ *
+ *   - it dynamically imports `/wasm/compute.js` (a browser asset), and
+ *   - it uses `import.meta.url` / browser APIs that don't exist in Node.
+ *
+ * The old version was a single Client Component that started with
+ * `loading = true`, showed a spinner, then flipped `loading` to `false` inside
+ * a `useEffect` once the WASM loaded. The problem:
+ *
+ *   1. The SERVER renders this component first (SSR). `useEffect` does NOT
+ *      run on the server, so the server HTML was frozen in one state.
+ *   2. The BROWSER then "hydrates" — React re-runs the component and attaches
+ *      event handlers. If what it computes differs from the server's HTML,
+ *      you get a "hydration mismatch" error (the `disabled`/text mismatch).
+ *
+ * The fundamental issue: this UI depends on browser-only state, so the server
+ * simply cannot produce the same HTML the client will. The fix is to tell
+ * React "this subtree is browser-only — don't try to render it on the server."
+ *
+ * That's what `use(browser())` does. See the `WasmDemo` component below.
+ */
+
+/* ==========================================================================
+ * TYPES — the shapes of the objects Emscripten hands to JavaScript
+ * ========================================================================== */
 
 type Counter = {
   increment: (by?: number) => void;
@@ -29,7 +61,25 @@ type ComputeModule = {
   Counter: new (start?: number) => Counter;
 };
 
-export default function Home() {
+/* ==========================================================================
+ * WasmDemo — the browser-only interactive UI
+ * ==========================================================================
+ *
+ * `use(browser())` is the key line:
+ *
+ *   - On the SERVER: this call SUSPENDS. React abandons rendering this
+ *     component and shows the `<Suspense>` fallback (the "Loading…" text in
+ *     `Home` below) instead. No WASM code runs on the server at all.
+ *   - On the CLIENT: it resolves immediately, so `WasmDemo` renders normally.
+ *
+ * Because the server never renders this component, there is NO server HTML to
+ * mismatch against — the hydration error is eliminated by design. The
+ * `loading` state below is now purely a client-side concern (it only ever
+ * runs in the browser), so it can safely flip true → false in the effect.
+ */
+function WasmDemo() {
+  use(browser());
+
   const [a, setA] = useState(2);
   const [b, setB] = useState(3);
   const [scale, setScale] = useState(10);
@@ -205,5 +255,43 @@ export default function Home() {
         </section>
       </main>
     </div>
+  );
+}
+
+/* ==========================================================================
+ * LoadingFallback — the SERVER-rendered placeholder
+ * ==========================================================================
+ *
+ * This is what the server sends in the HTML (and what the browser paints
+ * before React hydrates). Because `WasmDemo` suspends on the server via
+ * `use(browser())`, React renders THIS instead of the interactive UI.
+ * It's plain, static content — no client-only state — so it can never cause
+ * a hydration mismatch.
+ */
+function LoadingFallback() {
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center bg-zinc-50 px-6 font-sans dark:bg-black">
+      <main className="flex w-full max-w-xl rounded-2xl border border-zinc-200 bg-white p-8 shadow-sm dark:border-white/10 dark:bg-zinc-950">
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          Loading WebAssembly…
+        </p>
+      </main>
+    </div>
+  );
+}
+
+/* ==========================================================================
+ * Home — the page component that ties it together
+ * ==========================================================================
+ *
+ * `<Suspense fallback={...}>` is the boundary. While its child (`WasmDemo`)
+ * is suspended (on the server) it renders the `fallback`. On the client,
+ * `use(browser())` resolves, so `WasmDemo` renders in place of the fallback.
+ */
+export default function Home() {
+  return (
+    <Suspense fallback={<LoadingFallback />}>
+      <WasmDemo />
+    </Suspense>
   );
 }
