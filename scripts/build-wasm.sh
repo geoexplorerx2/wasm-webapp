@@ -28,3 +28,18 @@ em++ cpp/compute.cpp \
   -o public/wasm/compute.js
 
 echo "built public/wasm/compute.js and public/wasm/compute.wasm"
+
+# --- Server target: bare wasm32 (no Emscripten runtime) ---
+# Compiles cpp/compute_raw.cpp to a freestanding .wasm that Node.js loads
+# directly via WebAssembly.instantiate(). No JS glue, no fs/env access.
+# Kept out of public/ so it is never served to browsers.
+#
+# clang is invoked by full path because emsdk_env.sh only puts em++/emcc on
+# PATH, not upstream/bin where the raw clang + wasm-ld live.
+mkdir -p server-wasm
+
+"$EMSDK/upstream/bin/clang" --target=wasm32 -O3 -nostdlib \
+  -Wl,--no-entry -Wl,--export=add_scaled -Wl,--export=fibonacci \
+  -o server-wasm/compute.wasm cpp/compute_raw.cpp
+
+echo "built server-wasm/compute.wasm"

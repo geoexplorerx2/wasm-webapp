@@ -1,8 +1,8 @@
 # wasm-webapp
 
-A [Next.js](https://nextjs.org) app that calls a C++ function compiled to **WebAssembly** from the browser.
+A [Next.js](https://nextjs.org) app that calls C++ functions compiled to **WebAssembly** — from both the browser and the Node.js server.
 
-The `cpp/compute.cpp` file is compiled with Emscripten into an ES module that is served from `public/wasm/` and loaded dynamically by the app.
+The `cpp/compute.cpp` file is compiled with Emscripten into an ES module that is served from `public/wasm/` and loaded dynamically by the app. A second, dependency-free source file, `cpp/compute_raw.cpp`, is compiled to bare **wasm32** and loaded by a Next.js **Route Handler** on the Node.js runtime — no Emscripten glue required.
 
 ## Prerequisites
 
@@ -64,12 +64,12 @@ anything to your shell profile.
 npm run build:wasm
 ```
 
-This compiles `cpp/compute.cpp` and outputs:
+This compiles both targets and outputs:
 
-- `public/wasm/compute.js`
-- `public/wasm/compute.wasm`
+- `public/wasm/compute.js` + `public/wasm/compute.wasm` — the browser module (Emscripten + embind)
+- `server-wasm/compute.wasm` — the server module (bare wasm32, no glue)
 
-> Re-run this step every time you change `cpp/compute.cpp`.
+> Re-run this step every time you change `cpp/compute.cpp` or `cpp/compute_raw.cpp`.
 
 ## 5. Run the development server
 
@@ -94,13 +94,17 @@ Open [http://localhost:3000](http://localhost:3000). You should see three inputs
 
 ```
 wasm-webapp/
-├── app/                 # Next.js app (page.tsx loads the wasm)
+├── app/
+│   ├── page.tsx              # Browser demo (loads /wasm/compute.js)
+│   └── api/compute/route.ts  # Server demo (loads server-wasm/compute.wasm)
 ├── cpp/
-│   └── compute.cpp      # C++ source compiled to wasm
-├── public/wasm/         # Generated wasm output (served at /wasm/)
+│   ├── compute.cpp           # Emscripten/embind source (browser)
+│   └── compute_raw.cpp       # Bare wasm32 source (server, no glue)
+├── public/wasm/              # Generated browser wasm (served at /wasm/)
+├── server-wasm/              # Generated server wasm (read from disk by Node)
 ├── scripts/
-│   └── build-wasm.sh    # Emscripten build script
-├── .npmrc               # Uses Git Bash for npm scripts (Windows)
+│   └── build-wasm.sh         # Build script (both targets)
+├── .npmrc                    # Uses Git Bash for npm scripts (Windows)
 ├── package.json
 └── tsconfig.json
 ```
@@ -132,6 +136,39 @@ Bindings to JavaScript are declared with **embind** in `cpp/compute.cpp` (see th
    bar.method();
    bar.delete(); // free the C++ object when done
    ```
+
+## Using C++ on the server (Node.js runtime)
+
+`cpp/compute_raw.cpp` compiles to **bare wasm32** with no standard library and no
+Emscripten glue. It exposes a flat C ABI (`extern "C"`) that Node.js calls directly
+through `WebAssembly.instantiate()`.
+
+`app/api/compute/route.ts` reads `server-wasm/compute.wasm` from disk, compiles it
+once, and reuses the same instance on every request.
+
+With the dev server running, try:
+
+```bash
+# (a + b) * scale
+curl "http://localhost:3000/api/compute?a=2&b=3&scale=10"
+# → {"op":"add","a":2,"b":3,"scale":10,"result":50}
+
+# nth Fibonacci number
+curl "http://localhost:3000/api/compute?op=fib&n=10"
+# → {"op":"fib","n":10,"result":55}
+```
+
+To add a server-side function:
+
+1. Add an `extern "C"` function to `cpp/compute_raw.cpp`.
+2. Add its symbol to the `--export=` list in `scripts/build-wasm.sh`.
+3. Re-run `npm run build:wasm`.
+4. Call it from the route — it appears on `instance.exports` as a plain function.
+
+> **Why two files?** `cpp/compute.cpp` needs Emscripten's embind + JS glue (great for
+> classes and strings in the browser). Bare wasm32 has zero runtime, which is ideal
+> for compute-heavy pure functions on the server — but it only handles flat C types
+> (ints, floats, pointers) that you marshal yourself.
 
 ## Troubleshooting
 
