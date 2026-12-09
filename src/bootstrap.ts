@@ -21,6 +21,7 @@ import { SigningService } from './application/services/signing';
 import { RuleEvaluator } from './application/services/rule-evaluator';
 import { ConfigResolution } from './application/services/config-resolution';
 import { PayloadManager } from './application/services/payload-manager';
+import { ApiKeyAuthService } from './application/services/api-key-auth';
 import { IngestWebhookUseCase } from './application/use-cases/ingest-webhook';
 import { ProcessDeliveryUseCase } from './application/use-cases/process-delivery';
 import { ReplayDeadLetterUseCase } from './application/use-cases/replay-dead-letter';
@@ -66,6 +67,9 @@ export type AppContext = {
     attempts: MySqlDeliveryAttemptRepository;
     deadLetters: MySqlDeadLetterRepository;
   };
+  services: {
+    apiKeyAuth: ApiKeyAuthService;
+  };
   useCases: {
     ingest: IngestWebhookUseCase;
     processDelivery: ProcessDeliveryUseCase;
@@ -103,6 +107,7 @@ export async function bootstrap(): Promise<AppContext> {
   const ruleEvaluator = new RuleEvaluator(compute);
   const resolution = new ConfigResolution();
   const payloadManager = new PayloadManager(storage, compute, config.payload.inlineThresholdBytes, 'events');
+  const apiKeyAuth = new ApiKeyAuthService(apiKeys, tenants, compute);
 
   const ingest = new IngestWebhookUseCase(
     endpoints,
@@ -157,6 +162,7 @@ export async function bootstrap(): Promise<AppContext> {
       attempts,
       deadLetters,
     },
+    services: { apiKeyAuth },
     useCases: { ingest, processDelivery, replayDeadLetter },
     async close() {
       await queue.close();

@@ -1,6 +1,6 @@
 import type { DeliveryQueue, Logger } from '../../domain/ports/infrastructure';
 import type { DeadLetterRepository, WebhookEventRepository } from '../../domain/ports/repositories';
-import { ConflictError, NotFoundError } from '../../lib/errors';
+import { ConflictError, ForbiddenError, NotFoundError } from '../../lib/errors';
 import { nowUtc6 } from '../../lib/datetime';
 import { uuidv7, type Uuid } from '../../lib/uuid';
 
@@ -13,9 +13,12 @@ export class ReplayDeadLetterUseCase {
     private readonly logger: Logger,
   ) {}
 
-  async execute(deadLetterId: Uuid): Promise<{ attemptId: Uuid }> {
+  async execute(deadLetterId: Uuid, tenantId?: number): Promise<{ attemptId: Uuid }> {
     const dlq = await this.deadLetters.findById(deadLetterId);
     if (!dlq) throw new NotFoundError('Dead-letter entry not found');
+    if (tenantId !== undefined && dlq.tenantId !== tenantId) {
+      throw new ForbiddenError('Dead-letter entry does not belong to tenant');
+    }
     if (dlq.status !== 'pending') throw new ConflictError('Dead-letter entry already resolved');
 
     const event = await this.events.findById(dlq.eventId);

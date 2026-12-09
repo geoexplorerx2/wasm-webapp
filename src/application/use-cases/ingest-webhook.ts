@@ -7,7 +7,7 @@ import type {
   TenantRepository,
   WebhookEventRepository,
 } from '../../domain/ports/repositories';
-import { NotFoundError, RateLimitedError, ValidationError } from '../../lib/errors';
+import { ForbiddenError, NotFoundError, RateLimitedError, ValidationError } from '../../lib/errors';
 import { nowUtc6 } from '../../lib/datetime';
 import { uuidv7, type Uuid } from '../../lib/uuid';
 import { PayloadManager } from '../services/payload-manager';
@@ -53,6 +53,9 @@ export class IngestWebhookUseCase {
 
     const tenant = await this.tenants.findById(endpoint.tenantId);
     if (!tenant) throw new NotFoundError('Tenant not found');
+    if (tenant.status !== 'active') {
+      throw new ForbiddenError('Tenant is not active');
+    }
 
     // 1. Tenant-level rate limit (plan ceiling).
     const tenantRps = tenant.quotaLimits?.rateLimitRps ?? 10;
@@ -79,13 +82,19 @@ export class IngestWebhookUseCase {
     // 3. Signature verification.
     const signatureStatus = await this.verifySignature(endpoint, input.headers, input.body);
 
-    // 4. Payload size guard.
+    // 4. Payload size & JSON structure guard.
     if (input.body.length > endpoint.maxPayloadBytes) {
       throw new ValidationError('Payload exceeds endpoint max_payload_bytes');
     }
+    const contentType = this.headerString(input.headers, 'content-type') ?? 'application/octet-stream';
+    if (this.isJsonContentType(contentType)) {
+      const jsonCheck = this.payloads.validateJson(input.body, endpoint.maxPayloadBytes);
+      if (!jsonCheck.valid) {
+        throw new ValidationError(jsonCheck.error ?? 'Malformed JSON payload');
+      }
+    }
 
     // 5. Payload storage (inline vs MinIO).
-    const contentType = String(input.headers['content-type'] ?? 'application/octet-stream');
     const prepared = await this.payloads.prepare(eventId, input.body, contentType);
 
     const createdAt = nowUtc6();
@@ -171,6 +180,11 @@ export class IngestWebhookUseCase {
     return this.signing.verify(endpoint.signingAlgorithm, secret, signature, body)
       ? 'verified'
       : 'failed';
+  }
+
+  private isJsonContentType(contentType: string): boolean {
+    const mime = contentType.split(';', 1)[0].trim().toLowerCase();
+    return mime === 'application/json' || mime.endsWith('+json');
   }
 
   private headerString(headers: IngestInput['headers'], name: string): string | null {
