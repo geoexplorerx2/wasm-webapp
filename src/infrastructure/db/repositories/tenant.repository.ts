@@ -1,4 +1,4 @@
-import type { RowDataPacket } from 'mysql2/promise';
+import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import type { Tenant } from '../../../domain/entities';
 import type { TenantRepository } from '../../../domain/ports/repositories';
 import type { DbPool } from '../connection';
@@ -50,5 +50,14 @@ export class MySqlTenantRepository implements TenantRepository {
   async findByUlid(ulid: string): Promise<Tenant | null> {
     const [rows] = await this.pool.execute<TenantRow[]>('SELECT * FROM tenants WHERE ulid = ?', [ulid]);
     return rows[0] ? map(rows[0]) : null;
+  }
+
+  async updatePlan(tenantId: number, planId: number): Promise<Tenant | null> {
+    const [res] = await this.pool.execute<ResultSetHeader>(
+      'UPDATE tenants SET plan_id = ? WHERE id = ?',
+      [planId, tenantId],
+    );
+    if (res.affectedRows === 0) return null;
+    return this.findById(tenantId);
   }
 }

@@ -19,6 +19,7 @@ export function buildOpenApiSpec(serverUrl = '/'): Record<string, unknown> {
       { name: 'Subscriptions', description: 'Endpoint-to-destination subscription routing' },
       { name: 'Rules', description: 'Filter, validation, and transform rule ASTs' },
       { name: 'Logs', description: 'Webhook events and delivery attempts inspection' },
+      { name: 'Plans & Billing', description: 'Regional pricing plans and tenant quota inspection' },
       { name: 'Dead Letters', description: 'Dead-letter queue inspection, replay, and discard' },
       { name: 'Compute', description: 'Server-side C++/WASM compute demo' },
       { name: 'Documentation', description: 'OpenAPI specification' },
@@ -414,6 +415,52 @@ export function buildOpenApiSpec(serverUrl = '/'): Record<string, unknown> {
             '200': { description: 'Dead-letter discarded.' },
             '404': { description: 'Not found.' },
             '409': { description: 'Already resolved.' },
+          },
+        },
+      },
+      '/api/plans': {
+        get: {
+          tags: ['Plans & Billing'],
+          summary: 'List active plans with regional/currency pricing for the tenant',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          parameters: [
+            { name: 'region', in: 'query', required: false, schema: { type: 'string' }, description: 'Optional region override (e.g. US, IR, EU).' },
+          ],
+          responses: { '200': { description: 'Active plans with resolved regional pricing.' } },
+        },
+      },
+      '/api/tenant/plan': {
+        get: {
+          tags: ['Plans & Billing'],
+          summary: 'Inspect current tenant plan, regional pricing, localization, and effective quotas',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          parameters: [
+            { name: 'region', in: 'query', required: false, schema: { type: 'string' } },
+          ],
+          responses: { '200': { description: 'Tenant plan, localization, quotas, and usage.' } },
+        },
+        patch: {
+          tags: ['Plans & Billing'],
+          summary: 'Switch tenant plan (validates active endpoint/destination usage against target limits)',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    planCode: { type: 'string' },
+                    planId: { type: 'integer' },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': { description: 'Plan switched.' },
+            '404': { description: 'Plan or tenant not found.' },
+            '409': { description: 'Current usage exceeds target plan limits.' },
           },
         },
       },

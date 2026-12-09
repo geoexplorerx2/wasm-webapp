@@ -12,7 +12,7 @@ export async function GET(request: Request): Promise<Response> {
   try {
     const { app, auth } = await authenticateRequest(request, 'endpoints:read');
     const items = await app.repos.endpoints.listByTenant(auth.tenantId);
-    return Response.json({ items: items.map(serializeEndpoint) });
+    return Response.json({ items: items.map((e) => serializeEndpoint(e, auth)) });
   } catch (err) {
     return handleApiError(err);
   }

@@ -7,6 +7,8 @@ export type AuthenticatedKey = {
   apiKeyId: number;
   tenantId: number;
   scopes: string[];
+  locale: string;
+  timezone: string;
 };
 
 const KEY_PREFIX_LEN = 12;
@@ -63,6 +65,8 @@ export class ApiKeyAuthService {
       apiKeyId: record.id,
       tenantId: record.tenantId,
       scopes,
+      locale: tenant.locale,
+      timezone: tenant.timezone,
     };
   }
 }
