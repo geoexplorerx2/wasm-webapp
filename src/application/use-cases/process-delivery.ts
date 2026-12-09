@@ -12,6 +12,7 @@ import type {
   WebhookEventRepository,
 } from '../../domain/ports/repositories';
 import { nowUtc6, toMySqlUtc6 } from '../../lib/datetime';
+import { assertSafeDestinationUrl } from '../../lib/ssrf';
 import { uuidv7 } from '../../lib/uuid';
 import { ConfigResolution } from '../services/config-resolution';
 import { computeBackoff, isRetryable } from '../services/retry-policy';
@@ -63,17 +64,19 @@ export class ProcessDeliveryUseCase {
       objectKey: event.objectKey,
     });
 
-    const requestHeaders = this.buildHeaders(destination, body);
+    const requestHeaders = this.buildBaseHeaders(destination);
     const attempt = this.buildAttempt(job, destination, requestHeaders, body);
     await this.attempts.create(attempt);
     await this.events.updateStatus(job.eventId, job.eventCreatedAt, 'delivering');
+
+    const parsedPayload = this.rulesEval.parseContextPayload(body);
 
     // Filter rule (WASM-compatible seam; currently TS reference evaluator).
     const filterRuleId = this.resolution.resolveFilterRuleId(destination, subscription);
     if (filterRuleId) {
       const rule = await this.rules.findById(filterRuleId);
       if (rule) {
-        const context = this.buildContext(event);
+        const context = this.buildContext(event, parsedPayload);
         let passes = true;
         try {
           passes = this.rulesEval.evaluate(rule.expression, context);
@@ -95,7 +98,7 @@ export class ProcessDeliveryUseCase {
     if (validationRuleId) {
       const rule = await this.rules.findById(validationRuleId);
       if (rule) {
-        const context = this.buildContext(event);
+        const context = this.buildContext(event, parsedPayload);
         let valid = true;
         try {
           valid = this.rulesEval.evaluate(rule.expression, context);
@@ -114,6 +117,26 @@ export class ProcessDeliveryUseCase {
     const limit = this.resolution.resolveRateLimit(destination, subscription, plan);
     if (!(await this.rateLimiter.check(`dest:${destination.id}`, limit.requestsPerSecond, 1))) {
       await this.finishFailure(job, destination, subscription, 'rate_limited', 'Rate limited');
+      return;
+    }
+
+    // Sign outbound request explicitly; never silently send unsigned when signing is configured.
+    try {
+      this.applySignature(destination, body, requestHeaders);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Outbound signing failed';
+      this.logger.error('outbound signing failed', { destinationId: destination.id, error: msg });
+      await this.finishFailure(job, destination, subscription, 'signature', msg);
+      return;
+    }
+
+    // SSRF guard: block private, loopback, link-local, and reserved destination hosts.
+    try {
+      await assertSafeDestinationUrl(destination.url);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Blocked destination URL';
+      this.logger.warn('blocked outbound destination URL', { destinationId: destination.id, error: msg });
+      await this.finishFailure(job, destination, subscription, 'validation', msg);
       return;
     }
 
@@ -286,35 +309,33 @@ export class ProcessDeliveryUseCase {
     };
   }
 
-  private buildHeaders(destination: Destination, body: Buffer): Record<string, string> {
+  private buildBaseHeaders(destination: Destination): Record<string, string> {
     const headers: Record<string, string> = { 'content-type': 'application/json' };
     if (destination.customHeaders && typeof destination.customHeaders === 'object') {
       for (const [k, v] of Object.entries(destination.customHeaders as Record<string, unknown>)) {
         headers[k.toLowerCase()] = String(v);
       }
     }
-    if (
-      destination.signingAlgorithm !== 'none' &&
-      destination.signingSecretEnc &&
-      destination.signatureHeader
-    ) {
-      try {
-        const secret = this.cipher.decrypt(destination.signingSecretEnc);
-        const sig = this.signing.sign(destination.signingAlgorithm, secret, body);
-        headers[destination.signatureHeader.toLowerCase()] = sig.toString('hex');
-      } catch (err) {
-        this.logger.warn('outbound signing failed, sending unsigned', { destinationId: destination.id, err });
-      }
-    }
     return headers;
   }
 
-  private buildContext(event: WebhookEvent): Record<string, unknown> {
+  private applySignature(destination: Destination, body: Buffer, headers: Record<string, string>): void {
+    if (destination.signingAlgorithm === 'none') return;
+    if (!destination.signingSecretEnc || !destination.signatureHeader) {
+      throw new Error('Destination signing is enabled but secret or signature header is missing');
+    }
+    const secret = this.cipher.decrypt(destination.signingSecretEnc);
+    const sig = this.signing.sign(destination.signingAlgorithm, secret, body);
+    headers[destination.signatureHeader.toLowerCase()] = sig.toString('hex');
+  }
+
+  private buildContext(event: WebhookEvent, payload: unknown): Record<string, unknown> {
     return {
       type: event.type,
       headers: event.headers ?? {},
       metadata: event.metadata ?? {},
       payloadSizeBytes: event.payloadSizeBytes,
+      payload,
     };
   }
 

@@ -29,6 +29,12 @@ export class UnauthorizedError extends AppError {
   }
 }
 
+export class ForbiddenError extends AppError {
+  constructor(message = 'Forbidden') {
+    super(message, 'FORBIDDEN', 403);
+  }
+}
+
 export class RateLimitedError extends AppError {
   constructor(message = 'Rate limit exceeded') {
     super(message, 'RATE_LIMITED', 429);

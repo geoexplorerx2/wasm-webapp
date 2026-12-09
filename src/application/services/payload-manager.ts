@@ -1,5 +1,5 @@
 import type { StorageDriver, Uuid } from '../../domain/entities';
-import type { ComputeAdapter } from '../../domain/ports/compute';
+import type { ComputeAdapter, JsonValidationResult } from '../../domain/ports/compute';
 import type { PayloadStorageRepository } from '../../domain/ports/infrastructure';
 
 export type PreparedPayload = {
@@ -21,6 +21,10 @@ export class PayloadManager {
     private readonly thresholdBytes: number,
     private readonly keyPrefix: string,
   ) {}
+
+  validateJson(body: Buffer, maxBytes?: number): JsonValidationResult {
+    return this.compute.validateJsonPayload(body, maxBytes);
+  }
 
   async prepare(eventId: Uuid, body: Buffer, contentType: string): Promise<PreparedPayload> {
     const hash = this.compute.sha256(body);

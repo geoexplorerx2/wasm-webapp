@@ -16,4 +16,15 @@ export class RuleEvaluator {
   evaluate(expression: unknown, context: Record<string, unknown>): boolean {
     return this.compute.evaluateRule(expression, context);
   }
+
+  /** Validate and parse a JSON payload for rule evaluation context. */
+  parseContextPayload(body: Buffer): unknown {
+    if (body.length === 0) return null;
+    if (!this.compute.validateJsonPayload(body).valid) return null;
+    try {
+      return JSON.parse(body.toString('utf8')) as unknown;
+    } catch {
+      return null;
+    }
+  }
 }
