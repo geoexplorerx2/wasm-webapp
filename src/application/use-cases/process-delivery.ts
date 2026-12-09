@@ -15,6 +15,7 @@ import { nowUtc6, toMySqlUtc6 } from '../../lib/datetime';
 import { assertSafeDestinationUrl } from '../../lib/ssrf';
 import { uuidv7 } from '../../lib/uuid';
 import { ConfigResolution } from '../services/config-resolution';
+import { aggregateEventStatus } from '../services/event-status-aggregator';
 import { computeBackoff, isRetryable } from '../services/retry-policy';
 import { RuleEvaluator } from '../services/rule-evaluator';
 import { SecretCipher } from '../services/secret-cipher';
@@ -67,7 +68,23 @@ export class ProcessDeliveryUseCase {
     const requestHeaders = this.buildBaseHeaders(destination);
     const attempt = this.buildAttempt(job, destination, requestHeaders, body);
     await this.attempts.create(attempt);
-    await this.events.updateStatus(job.eventId, job.eventCreatedAt, 'delivering');
+    await this.syncEventStatus(event);
+
+    const quota = tenant?.quotaLimits ?? plan?.quotaLimits;
+    const maxPayloadBytes = quota
+      ? Math.min(destination.maxPayloadBytes, quota.maxPayloadBytes)
+      : destination.maxPayloadBytes;
+    if (body.length > maxPayloadBytes) {
+      await this.finishFailure(
+        job,
+        event,
+        destination,
+        subscription,
+        'validation',
+        'Payload exceeds destination/plan max_payload_bytes',
+      );
+      return;
+    }
 
     const parsedPayload = this.rulesEval.parseContextPayload(body);
 
@@ -88,6 +105,7 @@ export class ProcessDeliveryUseCase {
             status: 'skipped',
             completedAt: nowUtc6(),
           });
+          await this.syncEventStatus(event);
           return;
         }
       }
@@ -107,7 +125,7 @@ export class ProcessDeliveryUseCase {
           valid = false;
         }
         if (!valid) {
-          await this.finishFailure(job, destination, subscription, 'validation', 'Payload failed validation rule');
+          await this.finishFailure(job, event, destination, subscription, 'validation', 'Payload failed validation rule');
           return;
         }
       }
@@ -116,7 +134,7 @@ export class ProcessDeliveryUseCase {
     // Destination rate limit (subscription -> destination -> plan ceiling).
     const limit = this.resolution.resolveRateLimit(destination, subscription, plan);
     if (!(await this.rateLimiter.check(`dest:${destination.id}`, limit.requestsPerSecond, 1))) {
-      await this.finishFailure(job, destination, subscription, 'rate_limited', 'Rate limited');
+      await this.finishFailure(job, event, destination, subscription, 'rate_limited', 'Rate limited');
       return;
     }
 
@@ -126,7 +144,7 @@ export class ProcessDeliveryUseCase {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Outbound signing failed';
       this.logger.error('outbound signing failed', { destinationId: destination.id, error: msg });
-      await this.finishFailure(job, destination, subscription, 'signature', msg);
+      await this.finishFailure(job, event, destination, subscription, 'signature', msg);
       return;
     }
 
@@ -136,7 +154,7 @@ export class ProcessDeliveryUseCase {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Blocked destination URL';
       this.logger.warn('blocked outbound destination URL', { destinationId: destination.id, error: msg });
-      await this.finishFailure(job, destination, subscription, 'validation', msg);
+      await this.finishFailure(job, event, destination, subscription, 'validation', msg);
       return;
     }
 
@@ -191,11 +209,11 @@ export class ProcessDeliveryUseCase {
         errorClass: 'none',
         completedAt: nowUtc6(),
       });
-      await this.events.updateStatus(job.eventId, job.eventCreatedAt, 'delivered');
+      await this.syncEventStatus(event);
       return;
     }
 
-    await this.finishFailure(job, destination, subscription, errorClass, errorMessage, {
+    await this.finishFailure(job, event, destination, subscription, errorClass, errorMessage, {
       statusCode,
       responseHeaders,
       responseBody,
@@ -203,8 +221,25 @@ export class ProcessDeliveryUseCase {
     });
   }
 
+  private async syncEventStatus(event: WebhookEvent): Promise<void> {
+    const [attempts, activeSubs] = await Promise.all([
+      this.attempts.listByEvent(event.id, event.createdAt),
+      this.subscriptions.listActiveByEndpoint(event.endpointId),
+    ]);
+    const nextStatus = aggregateEventStatus(
+      attempts,
+      activeSubs.map((s) => s.destinationId),
+      event.status,
+    );
+    if (nextStatus !== event.status) {
+      await this.events.updateStatus(event.id, event.createdAt, nextStatus);
+      event.status = nextStatus;
+    }
+  }
+
   private async finishFailure(
     job: DeliveryJobData,
+    event: WebhookEvent,
     destination: Destination,
     subscription: Subscription | null,
     errorClass: ErrorClass,
@@ -266,7 +301,7 @@ export class ProcessDeliveryUseCase {
       replayAttemptId: null,
       createdAt: nowUtc6(),
     });
-    await this.events.updateStatus(job.eventId, job.eventCreatedAt, 'dead_letter');
+    await this.syncEventStatus(event);
     this.logger.warn('delivery dead-lettered', {
       eventId: job.eventId,
       destinationId: job.destinationId,
