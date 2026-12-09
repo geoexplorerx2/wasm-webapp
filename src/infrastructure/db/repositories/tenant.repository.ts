@@ -1,0 +1,53 @@
+import type { RowDataPacket } from 'mysql2/promise';
+import type { Tenant } from '../../../domain/entities';
+import type { TenantRepository } from '../../../domain/ports/repositories';
+import type { DbPool } from '../connection';
+import type { QuotaLimits } from '../../../domain/value-objects';
+
+type TenantRow = RowDataPacket & {
+  id: number;
+  ulid: string;
+  name: string;
+  slug: string;
+  plan_id: number | null;
+  status: Tenant['status'];
+  locale: string;
+  timezone: string;
+  quota_limits: QuotaLimits | null;
+  metadata: unknown | null;
+  deleted_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+function map(row: TenantRow): Tenant {
+  return {
+    id: row.id,
+    ulid: row.ulid,
+    name: row.name,
+    slug: row.slug,
+    planId: row.plan_id,
+    status: row.status,
+    locale: row.locale,
+    timezone: row.timezone,
+    quotaLimits: row.quota_limits,
+    metadata: row.metadata,
+    deletedAt: row.deleted_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export class MySqlTenantRepository implements TenantRepository {
+  constructor(private readonly pool: DbPool) {}
+
+  async findById(id: number): Promise<Tenant | null> {
+    const [rows] = await this.pool.execute<TenantRow[]>('SELECT * FROM tenants WHERE id = ?', [id]);
+    return rows[0] ? map(rows[0]) : null;
+  }
+
+  async findByUlid(ulid: string): Promise<Tenant | null> {
+    const [rows] = await this.pool.execute<TenantRow[]>('SELECT * FROM tenants WHERE ulid = ?', [ulid]);
+    return rows[0] ? map(rows[0]) : null;
+  }
+}
