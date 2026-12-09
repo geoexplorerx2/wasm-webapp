@@ -10,10 +10,8 @@ export class SigningService {
   verify(algorithm: string, secret: Buffer, signature: Buffer, payload: Buffer): boolean {
     switch (algorithm) {
       case 'hmac-sha256':
-      case 'hmac_sha256': {
-        const expected = this.compute.hmacSha256(secret, payload);
-        return this.compute.constantTimeEqual(expected, signature);
-      }
+      case 'hmac_sha256':
+        return this.compute.verifyHmacSha256(secret, payload, signature);
       default:
         return false;
     }

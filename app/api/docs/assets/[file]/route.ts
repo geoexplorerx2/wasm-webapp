@@ -1,5 +1,4 @@
 import { readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 
 const ALLOWED_ASSETS: Record<string, string> = {
@@ -9,8 +8,6 @@ const ALLOWED_ASSETS: Record<string, string> = {
   'favicon-32x32.png': 'image/png',
   'favicon-16x16.png': 'image/png',
 };
-
-const require = createRequire(import.meta.url);
 
 /**
  * GET /api/docs/assets/:file
@@ -26,8 +23,20 @@ export async function GET(
     return Response.json({ error: 'NOT_FOUND', message: 'Asset not found' }, { status: 404 });
   }
 
-  const distDir = path.dirname(require.resolve('swagger-ui-dist/package.json'));
-  const body = await readFile(path.join(distDir, file));
+  const assetPath = path.join(process.cwd(), 'node_modules', 'swagger-ui-dist', file);
+  let body: Buffer;
+  try {
+    body = await readFile(assetPath);
+  } catch (err) {
+    return Response.json(
+      {
+        error: 'SWAGGER_ASSETS_MISSING',
+        message: 'swagger-ui-dist assets not found — run `npm install`',
+        detail: err instanceof Error ? err.message : String(err),
+      },
+      { status: 500 },
+    );
+  }
 
   return new Response(new Uint8Array(body), {
     status: 200,

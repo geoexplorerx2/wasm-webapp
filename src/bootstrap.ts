@@ -100,7 +100,7 @@ export async function bootstrap(): Promise<AppContext> {
   const queue = new BullMqDeliveryQueue(config.queue.deliveryQueueName, bullMqConnection());
 
   const signing = new SigningService(compute);
-  const ruleEvaluator = new RuleEvaluator();
+  const ruleEvaluator = new RuleEvaluator(compute);
   const resolution = new ConfigResolution();
   const payloadManager = new PayloadManager(storage, compute, config.payload.inlineThresholdBytes, 'events');
 

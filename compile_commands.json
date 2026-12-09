@@ -27,5 +27,113 @@
       "-flto=full",
       "-c"
     ]
+  },
+  {
+    "directory": "C:\\Users\\Asus\\proj\\wasm-webapp",
+    "file": "cpp/compute_raw.cpp",
+    "arguments": [
+      "C:\\Users\\Asus\\emsdk\\upstream\\bin\\clang.exe",
+      "-xc++",
+      "cpp/compute_raw.cpp",
+      "--target=wasm32",
+      "-std=c++17",
+      "-fno-exceptions",
+      "-fno-rtti",
+      "-fno-builtin",
+      "-nostdlib",
+      "-Icpp",
+      "-O3",
+      "-c"
+    ]
+  },
+  {
+    "directory": "C:\\Users\\Asus\\proj\\wasm-webapp",
+    "file": "cpp/src/arena.cpp",
+    "arguments": [
+      "C:\\Users\\Asus\\emsdk\\upstream\\bin\\clang.exe",
+      "-xc++",
+      "cpp/src/arena.cpp",
+      "--target=wasm32",
+      "-std=c++17",
+      "-fno-exceptions",
+      "-fno-rtti",
+      "-fno-builtin",
+      "-nostdlib",
+      "-Icpp",
+      "-O3",
+      "-c"
+    ]
+  },
+  {
+    "directory": "C:\\Users\\Asus\\proj\\wasm-webapp",
+    "file": "cpp/src/crypto.cpp",
+    "arguments": [
+      "C:\\Users\\Asus\\emsdk\\upstream\\bin\\clang.exe",
+      "-xc++",
+      "cpp/src/crypto.cpp",
+      "--target=wasm32",
+      "-std=c++17",
+      "-fno-exceptions",
+      "-fno-rtti",
+      "-fno-builtin",
+      "-nostdlib",
+      "-Icpp",
+      "-O3",
+      "-c"
+    ]
+  },
+  {
+    "directory": "C:\\Users\\Asus\\proj\\wasm-webapp",
+    "file": "cpp/src/json_parser.cpp",
+    "arguments": [
+      "C:\\Users\\Asus\\emsdk\\upstream\\bin\\clang.exe",
+      "-xc++",
+      "cpp/src/json_parser.cpp",
+      "--target=wasm32",
+      "-std=c++17",
+      "-fno-exceptions",
+      "-fno-rtti",
+      "-fno-builtin",
+      "-nostdlib",
+      "-Icpp",
+      "-O3",
+      "-c"
+    ]
+  },
+  {
+    "directory": "C:\\Users\\Asus\\proj\\wasm-webapp",
+    "file": "cpp/src/rule_engine.cpp",
+    "arguments": [
+      "C:\\Users\\Asus\\emsdk\\upstream\\bin\\clang.exe",
+      "-xc++",
+      "cpp/src/rule_engine.cpp",
+      "--target=wasm32",
+      "-std=c++17",
+      "-fno-exceptions",
+      "-fno-rtti",
+      "-fno-builtin",
+      "-nostdlib",
+      "-Icpp",
+      "-O3",
+      "-c"
+    ]
+  },
+  {
+    "directory": "C:\\Users\\Asus\\proj\\wasm-webapp",
+    "file": "cpp/src/math_demo.cpp",
+    "arguments": [
+      "C:\\Users\\Asus\\emsdk\\upstream\\bin\\clang.exe",
+      "-xc++",
+      "cpp/src/math_demo.cpp",
+      "--target=wasm32",
+      "-std=c++17",
+      "-fno-exceptions",
+      "-fno-rtti",
+      "-fno-builtin",
+      "-nostdlib",
+      "-Icpp",
+      "-O3",
+      "-c"
+    ]
   }
 ]

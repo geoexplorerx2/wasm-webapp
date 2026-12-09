@@ -80,11 +80,13 @@ const COLUMNS: Record<string, string> = {
   requestBody: 'request_body',
 };
 
-function serialize(column: string, value: unknown): unknown {
+function serialize(column: string, value: unknown): string | number | Buffer | null {
   if (value === null || value === undefined) return null;
   if (column === 'response_headers' || column === 'request_headers') return JSON.stringify(value);
   if (column === 'retryable') return value ? 1 : 0;
-  return value;
+  if (Buffer.isBuffer(value)) return value;
+  if (typeof value === 'number' || typeof value === 'string') return value;
+  return String(value);
 }
 
 export class MySqlDeliveryAttemptRepository implements DeliveryAttemptRepository {
@@ -131,7 +133,7 @@ export class MySqlDeliveryAttemptRepository implements DeliveryAttemptRepository
 
   async updateOutcome(id: Uuid, createdAt: string, patch: Partial<DeliveryAttempt>): Promise<void> {
     const sets: string[] = [];
-    const values: unknown[] = [];
+    const values: Array<string | number | Buffer | null> = [];
 
     for (const [key, value] of Object.entries(patch)) {
       if (value === undefined) continue;

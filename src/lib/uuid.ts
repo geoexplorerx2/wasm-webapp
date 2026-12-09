@@ -8,9 +8,11 @@ export function uuidv7(): Uuid {
   const bytes = randomBytes(16);
   let ts = BigInt(Date.now());
   // Bytes 0..5: 48-bit big-endian unix timestamp in milliseconds.
+  const mask = BigInt(0xff);
+  const shift = BigInt(8);
   for (let i = 5; i >= 0; i--) {
-    bytes[i] = Number(ts & 0xffn);
-    ts >>= 8n;
+    bytes[i] = Number(ts & mask);
+    ts >>= shift;
   }
   bytes[6] = (bytes[6] & 0x0f) | 0x70; // version 7 (0b0111)
   bytes[8] = (bytes[8] & 0x3f) | 0x80; // variant (0b10)

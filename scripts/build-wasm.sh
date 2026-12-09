@@ -38,16 +38,32 @@ echo "built public/wasm/compute.js and public/wasm/compute.wasm"
 # PATH, not upstream/bin where the raw clang + wasm-ld live.
 mkdir -p server-wasm
 
-"$EMSDK/upstream/bin/clang" --target=wasm32 -O3 -nostdlib \
+"$EMSDK/upstream/bin/clang" --target=wasm32 -std=c++17 -O3 -nostdlib \
+  -fno-exceptions -fno-rtti -fno-builtin -Icpp \
   -Wl,--no-entry \
   -Wl,--export=add_scaled \
   -Wl,--export=fibonacci \
-  -Wl,--export=sha256 \
-  -Wl,--export=hmac_sha256 \
-  -Wl,--export=const_time_equal \
   -Wl,--export=io_buffer \
   -Wl,--export=io_buffer_size \
+  -Wl,--export=wasm_alloc \
+  -Wl,--export=wasm_free \
+  -Wl,--export=last_error_code \
+  -Wl,--export=last_error_offset \
+  -Wl,--export=last_error_message \
+  -Wl,--export=last_error_message_len \
+  -Wl,--export=sha256 \
+  -Wl,--export=hmac_sha256 \
+  -Wl,--export=verify_hmac_sha256 \
+  -Wl,--export=const_time_equal \
+  -Wl,--export=validate_json_payload \
+  -Wl,--export=evaluate_rule_json \
   -Wl,--export-memory \
-  -o server-wasm/compute.wasm cpp/compute_raw.cpp
+  -o server-wasm/compute.wasm \
+  cpp/compute_raw.cpp \
+  cpp/src/arena.cpp \
+  cpp/src/crypto.cpp \
+  cpp/src/json_parser.cpp \
+  cpp/src/rule_engine.cpp \
+  cpp/src/math_demo.cpp
 
 echo "built server-wasm/compute.wasm"
