@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { ComputeAdapter, JsonValidationResult } from '../../domain/ports/compute';
 import { loadWasm, WasmStatusCode, type LoadedWasm } from './wasm-loader';
 
@@ -71,11 +72,28 @@ export class WasmComputeAdapter implements ComputeAdapter {
       operands: [
         { op: 'eq', field: 'type', value: 'order.paid' },
         { op: 'gt', field: 'payloadSizeBytes', value: 10 },
+        { op: 'in', field: 'type', value: ['order.paid', 'order.shipped'] },
+        { op: 'regex', field: 'type', value: '^order\\.[a-z]+$' },
       ],
     };
     const ctx = { type: 'order.paid', payloadSizeBytes: 64 };
     if (this.evaluateRule(rule, ctx) !== reference.evaluateRule(rule, ctx)) {
       throw new Error('WASM evaluateRule self-test failed');
+    }
+
+    const transformRule = {
+      op: 'pipeline',
+      steps: [
+        { op: 'omit', fields: ['secret'] },
+        { op: 'rename', mapping: { id: 'orderId' } },
+        { op: 'set', values: { processed: true } },
+      ],
+    };
+    const transformInput = { id: 7, secret: 'x', amount: 42 };
+    const wasmTx = this.transformPayload(transformRule, transformInput);
+    const refTx = reference.transformPayload(transformRule, transformInput);
+    if (!isDeepStrictEqual(wasmTx, refTx)) {
+      throw new Error('WASM transformPayload self-test failed');
     }
   }
 
@@ -192,7 +210,7 @@ export class WasmComputeAdapter implements ComputeAdapter {
             if (rc === WasmStatusCode.Ok) {
               return this.wasm.mem()[outPtr] === 1;
             }
-            // Unsupported ops (e.g. `regex`) or scratch OOM fall back cleanly to TS.
+            // Unsupported ops (e.g. complex regex) or scratch OOM fall back cleanly to TS.
             if (rc === WasmStatusCode.InvalidRule || rc === WasmStatusCode.OutOfMemory) {
               return this.fallback.evaluateRule(expression, context);
             }
@@ -202,6 +220,56 @@ export class WasmComputeAdapter implements ComputeAdapter {
       );
     } catch {
       return this.fallback.evaluateRule(expression, context);
+    }
+  }
+
+  transformPayload(expression: unknown, payload: unknown): unknown {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return payload;
+    }
+    if (!expression || typeof expression !== 'object') {
+      return payload;
+    }
+
+    const ruleBytes = Buffer.from(JSON.stringify(expression), 'utf8');
+    const payloadBytes = Buffer.from(JSON.stringify(payload), 'utf8');
+    const outMax = Math.max(4096, payloadBytes.length * 2 + ruleBytes.length);
+
+    try {
+      return this.wasm.withBytes(ruleBytes, (rulePtr, ruleLen) =>
+        this.wasm.withBytes(payloadBytes, (payloadPtr, payloadLen) =>
+          this.wasm.withAlloc(outMax, (outPtr) =>
+            this.wasm.withAlloc(4, (outLenPtr) => {
+              const rc = this.wasm.exports.transform_payload_json(
+                rulePtr,
+                ruleLen,
+                payloadPtr,
+                payloadLen,
+                outPtr,
+                outMax,
+                outLenPtr,
+              );
+              if (rc === WasmStatusCode.Ok) {
+                const mem = this.wasm.mem();
+                const view = new DataView(mem.buffer, mem.byteOffset + outLenPtr, 4);
+                const written = view.getUint32(0, true);
+                const jsonStr = Buffer.from(mem.subarray(outPtr, outPtr + written)).toString('utf8');
+                return JSON.parse(jsonStr) as unknown;
+              }
+              if (
+                rc === WasmStatusCode.InvalidRule ||
+                rc === WasmStatusCode.OutOfMemory ||
+                rc === WasmStatusCode.BufferTooSmall
+              ) {
+                return this.fallback.transformPayload(expression, payload);
+              }
+              return payload;
+            }),
+          ),
+        ),
+      );
+    } catch {
+      return this.fallback.transformPayload(expression, payload);
     }
   }
 }

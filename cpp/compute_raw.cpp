@@ -162,4 +162,33 @@ int evaluate_rule_json(const unsigned char* rule_json, unsigned int rule_len,
   return static_cast<int>(st);
 }
 
+// --- Payload JSON transformation ---
+int transform_payload_json(const unsigned char* rule_json, unsigned int rule_len,
+                           const unsigned char* payload_json, unsigned int payload_len,
+                           unsigned char* out_buf, unsigned int out_max_len,
+                           unsigned int* out_len) {
+  if (out_len == nullptr) {
+    g_error.set(StatusCode::InvalidArgument, "out_len pointer is null", 0);
+    return static_cast<int>(StatusCode::InvalidArgument);
+  }
+  *out_len = 0;
+  if (!validSpan(rule_json, rule_len) || !validSpan(payload_json, payload_len)) {
+    g_error.set(StatusCode::InvalidArgument, "Invalid rule or payload span", 0);
+    return static_cast<int>(StatusCode::InvalidArgument);
+  }
+
+  wasm_compute::ScratchArena arena(g_scratch, static_cast<wasm_compute::u32>(sizeof(g_scratch)));
+  wasm_compute::u32 written = 0;
+  wasm_compute::StatusCode st = wasm_compute::RuleTransformer::transform(
+      wasm_compute::ByteSpan{rule_json, rule_len},
+      wasm_compute::ByteSpan{payload_json, payload_len},
+      arena,
+      out_buf,
+      out_max_len,
+      written,
+      g_error);
+  *out_len = written;
+  return static_cast<int>(st);
+}
+
 }  // extern "C"
