@@ -30,4 +30,7 @@ export interface ComputeAdapter {
 
   /** Evaluate a JSON-AST filter/validation rule against a context object. */
   evaluateRule(expression: unknown, context: Record<string, unknown>): boolean;
+
+  /** Apply a declarative JSON-AST transform rule to a parsed JSON payload. */
+  transformPayload(expression: unknown, payload: unknown): unknown;
 }

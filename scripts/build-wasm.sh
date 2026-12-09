@@ -57,6 +57,7 @@ mkdir -p server-wasm
   -Wl,--export=const_time_equal \
   -Wl,--export=validate_json_payload \
   -Wl,--export=evaluate_rule_json \
+  -Wl,--export=transform_payload_json \
   -Wl,--export-memory \
   -o server-wasm/compute.wasm \
   cpp/compute_raw.cpp \

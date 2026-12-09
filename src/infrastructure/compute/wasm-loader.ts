@@ -44,6 +44,15 @@ export type WasmExports = {
     ctxLen: number,
     outMatchedPtr: number,
   ) => number;
+  transform_payload_json: (
+    rulePtr: number,
+    ruleLen: number,
+    payloadPtr: number,
+    payloadLen: number,
+    outPtr: number,
+    outMaxLen: number,
+    outLenPtr: number,
+  ) => number;
 };
 
 export type WasmErrorDetail = {
