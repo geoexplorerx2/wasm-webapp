@@ -33,3 +33,21 @@ export function bufferToUuid(buf: Buffer | Uint8Array): Uuid {
 export function uuidv7TimestampMs(uuid: Uuid): number {
   return Number(BigInt(`0x${uuid.slice(0, 12)}`));
 }
+
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+/** Generate a 26-character Crockford Base32 ULID. */
+export function ulid(): string {
+  let ts = Date.now();
+  const timeChars = new Array<string>(10);
+  for (let i = 9; i >= 0; i--) {
+    timeChars[i] = CROCKFORD[ts % 32];
+    ts = Math.floor(ts / 32);
+  }
+  const rand = randomBytes(16);
+  const randChars = new Array<string>(16);
+  for (let i = 0; i < 16; i++) {
+    randChars[i] = CROCKFORD[rand[i] & 31];
+  }
+  return timeChars.join('') + randChars.join('');
+}

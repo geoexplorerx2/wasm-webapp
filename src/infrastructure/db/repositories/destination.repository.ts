@@ -1,4 +1,4 @@
-import type { RowDataPacket } from 'mysql2/promise';
+import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import type { Destination } from '../../../domain/entities';
 import type { DestinationRepository } from '../../../domain/ports/repositories';
 import type { DbPool } from '../connection';
@@ -62,6 +62,98 @@ export class MySqlDestinationRepository implements DestinationRepository {
       [id],
     );
     return rows[0] ? map(rows[0]) : null;
+  }
+
+  async listByTenant(tenantId: number): Promise<Destination[]> {
+    const [rows] = await this.pool.execute<DestinationRow[]>(
+      "SELECT * FROM destinations WHERE tenant_id = ? AND status != 'deleted' ORDER BY id DESC",
+      [tenantId],
+    );
+    return rows.map(map);
+  }
+
+  async create(data: Omit<Destination, 'id' | 'createdAt' | 'updatedAt'>): Promise<Destination> {
+    const [res] = await this.pool.execute<ResultSetHeader>(
+      `INSERT INTO destinations
+         (tenant_id, name, url, method, custom_headers, signing_algorithm, signing_secret_enc, signing_secret_kid,
+          signature_header, filter_rule_id, validation_rule_id, retry_policy, timeout_ms, rate_limit,
+          max_payload_bytes, status, metadata)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [
+        data.tenantId,
+        data.name,
+        data.url,
+        data.method,
+        data.customHeaders ? JSON.stringify(data.customHeaders) : null,
+        data.signingAlgorithm,
+        data.signingSecretEnc,
+        data.signingSecretKid,
+        data.signatureHeader,
+        data.filterRuleId,
+        data.validationRuleId,
+        JSON.stringify(data.retryPolicy),
+        data.timeoutMs,
+        data.rateLimit ? JSON.stringify(data.rateLimit) : null,
+        data.maxPayloadBytes,
+        data.status,
+        data.metadata ? JSON.stringify(data.metadata) : null,
+      ],
+    );
+    const created = await this.findById(res.insertId);
+    if (!created) throw new Error('Failed to load created destination');
+    return created;
+  }
+
+  async update(
+    id: number,
+    tenantId: number,
+    patch: Partial<Omit<Destination, 'id' | 'tenantId' | 'createdAt' | 'updatedAt'>>,
+  ): Promise<Destination | null> {
+    const mapCols: Record<string, [string, (v: unknown) => string | number | Buffer | null]> = {
+      name: ['name', (v) => String(v)],
+      url: ['url', (v) => String(v)],
+      method: ['method', (v) => String(v)],
+      customHeaders: ['custom_headers', (v) => (v ? JSON.stringify(v) : null)],
+      signingAlgorithm: ['signing_algorithm', (v) => String(v)],
+      signingSecretEnc: ['signing_secret_enc', (v) => (Buffer.isBuffer(v) ? v : null)],
+      signingSecretKid: ['signing_secret_kid', (v) => (v === null ? null : String(v))],
+      signatureHeader: ['signature_header', (v) => (v === null ? null : String(v))],
+      filterRuleId: ['filter_rule_id', (v) => (v === null ? null : Number(v))],
+      validationRuleId: ['validation_rule_id', (v) => (v === null ? null : Number(v))],
+      retryPolicy: ['retry_policy', (v) => JSON.stringify(v)],
+      timeoutMs: ['timeout_ms', (v) => Number(v)],
+      rateLimit: ['rate_limit', (v) => (v ? JSON.stringify(v) : null)],
+      maxPayloadBytes: ['max_payload_bytes', (v) => Number(v)],
+      status: ['status', (v) => String(v)],
+      metadata: ['metadata', (v) => (v ? JSON.stringify(v) : null)],
+    };
+    const sets: string[] = [];
+    const values: Array<string | number | Buffer | null> = [];
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === undefined || !mapCols[k]) continue;
+      const [col, ser] = mapCols[k];
+      sets.push(`${col} = ?`);
+      values.push(ser(v));
+    }
+    if (sets.length === 0) {
+      const existing = await this.findById(id);
+      return existing && existing.tenantId === tenantId && existing.status !== 'deleted' ? existing : null;
+    }
+    values.push(id, tenantId);
+    const [res] = await this.pool.execute<ResultSetHeader>(
+      `UPDATE destinations SET ${sets.join(', ')} WHERE id = ? AND tenant_id = ? AND status != 'deleted'`,
+      values,
+    );
+    if (res.affectedRows === 0) return null;
+    return this.findById(id);
+  }
+
+  async softDelete(id: number, tenantId: number): Promise<boolean> {
+    const [res] = await this.pool.execute<ResultSetHeader>(
+      "UPDATE destinations SET status = 'deleted' WHERE id = ? AND tenant_id = ? AND status != 'deleted'",
+      [id, tenantId],
+    );
+    return res.affectedRows > 0;
   }
 
   async countActiveByTenant(tenantId: number): Promise<number> {

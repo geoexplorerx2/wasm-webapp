@@ -95,6 +95,29 @@ export class MySqlWebhookEventRepository implements WebhookEventRepository {
     return rows[0] ? map(rows[0]) : null;
   }
 
+  async listByTenant(
+    tenantId: number,
+    opts?: { endpointId?: number; status?: EventStatus; limit?: number; offset?: number },
+  ): Promise<WebhookEvent[]> {
+    const where = ['tenant_id = ?'];
+    const params: Array<string | number | Buffer | null> = [tenantId];
+    if (opts?.endpointId !== undefined) {
+      where.push('endpoint_id = ?');
+      params.push(opts.endpointId);
+    }
+    if (opts?.status !== undefined) {
+      where.push('status = ?');
+      params.push(opts.status);
+    }
+    const limit = Math.max(1, Math.min(100, Math.trunc(opts?.limit ?? 50)));
+    const offset = Math.max(0, Math.trunc(opts?.offset ?? 0));
+    const [rows] = await this.pool.execute<WebhookEventRow[]>(
+      `SELECT * FROM webhook_events WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT ${limit} OFFSET ${offset}`,
+      params,
+    );
+    return rows.map(map);
+  }
+
   async updateStatus(id: Uuid, createdAt: string, status: EventStatus): Promise<void> {
     await this.pool.execute('UPDATE webhook_events SET status = ? WHERE id = ? AND created_at = ?', [
       status,

@@ -72,6 +72,7 @@ export type AppContext = {
   services: {
     apiKeyAuth: ApiKeyAuthService;
     quota: QuotaService;
+    cipher: SecretCipher;
   };
   useCases: {
     ingest: IngestWebhookUseCase;
@@ -170,7 +171,7 @@ export async function bootstrap(): Promise<AppContext> {
       attempts,
       deadLetters,
     },
-    services: { apiKeyAuth, quota },
+    services: { apiKeyAuth, quota, cipher },
     useCases: { ingest, processDelivery, replayDeadLetter, discardDeadLetter },
     async close() {
       await queue.close();

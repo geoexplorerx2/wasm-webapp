@@ -1,7 +1,7 @@
 import type { RowDataPacket } from 'mysql2/promise';
 import type { Uuid } from '../../../lib/uuid';
 import { uuidToBuffer, bufferToUuid } from '../../../lib/uuid';
-import type { DeadLetterEvent } from '../../../domain/entities';
+import type { DeadLetterEvent, DeadLetterStatus } from '../../../domain/entities';
 import type { DeadLetterRepository } from '../../../domain/ports/repositories';
 import type { DbPool } from '../connection';
 
@@ -81,6 +81,29 @@ export class MySqlDeadLetterRepository implements DeadLetterRepository {
           [uuidToBuffer(id)],
         );
     return rows[0] ? map(rows[0]) : null;
+  }
+
+  async listByTenant(
+    tenantId: number,
+    opts?: { status?: DeadLetterStatus; destinationId?: number; limit?: number; offset?: number },
+  ): Promise<DeadLetterEvent[]> {
+    const where = ['tenant_id = ?'];
+    const params: Array<string | number | Buffer | null> = [tenantId];
+    if (opts?.status !== undefined) {
+      where.push('status = ?');
+      params.push(opts.status);
+    }
+    if (opts?.destinationId !== undefined) {
+      where.push('destination_id = ?');
+      params.push(opts.destinationId);
+    }
+    const limit = Math.max(1, Math.min(100, Math.trunc(opts?.limit ?? 50)));
+    const offset = Math.max(0, Math.trunc(opts?.offset ?? 0));
+    const [rows] = await this.pool.execute<DeadLetterRow[]>(
+      `SELECT * FROM dead_letter_events WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT ${limit} OFFSET ${offset}`,
+      params,
+    );
+    return rows.map(map);
   }
 
   async findPendingByEventAndDestination(eventId: Uuid, destinationId: number): Promise<DeadLetterEvent | null> {

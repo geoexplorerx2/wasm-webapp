@@ -1,7 +1,7 @@
 import type { RowDataPacket } from 'mysql2/promise';
 import type { Uuid } from '../../../lib/uuid';
 import { uuidToBuffer, bufferToUuid } from '../../../lib/uuid';
-import type { DeliveryAttempt } from '../../../domain/entities';
+import type { AttemptStatus, DeliveryAttempt } from '../../../domain/entities';
 import type { DeliveryAttemptRepository } from '../../../domain/ports/repositories';
 import type { DbPool } from '../connection';
 
@@ -168,6 +168,33 @@ export class MySqlDeliveryAttemptRepository implements DeliveryAttemptRepository
     const [rows] = await this.pool.execute<DeliveryAttemptRow[]>(
       'SELECT * FROM delivery_attempts WHERE event_id = ? AND created_at >= ? ORDER BY attempt_number',
       [uuidToBuffer(eventId), createdAt],
+    );
+    return rows.map(map);
+  }
+
+  async listByTenant(
+    tenantId: number,
+    opts?: { eventId?: Uuid; destinationId?: number; status?: AttemptStatus; limit?: number; offset?: number },
+  ): Promise<DeliveryAttempt[]> {
+    const where = ['tenant_id = ?'];
+    const params: Array<string | number | Buffer | null> = [tenantId];
+    if (opts?.eventId !== undefined) {
+      where.push('event_id = ?');
+      params.push(uuidToBuffer(opts.eventId));
+    }
+    if (opts?.destinationId !== undefined) {
+      where.push('destination_id = ?');
+      params.push(opts.destinationId);
+    }
+    if (opts?.status !== undefined) {
+      where.push('status = ?');
+      params.push(opts.status);
+    }
+    const limit = Math.max(1, Math.min(100, Math.trunc(opts?.limit ?? 50)));
+    const offset = Math.max(0, Math.trunc(opts?.offset ?? 0));
+    const [rows] = await this.pool.execute<DeliveryAttemptRow[]>(
+      `SELECT * FROM delivery_attempts WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT ${limit} OFFSET ${offset}`,
+      params,
     );
     return rows.map(map);
   }
