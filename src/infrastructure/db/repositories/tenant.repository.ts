@@ -60,4 +60,28 @@ export class MySqlTenantRepository implements TenantRepository {
     if (res.affectedRows === 0) return null;
     return this.findById(tenantId);
   }
+
+  async updateLocalization(
+    tenantId: number,
+    patch: { locale?: string; timezone?: string },
+  ): Promise<Tenant | null> {
+    const sets: string[] = [];
+    const values: Array<string | number> = [];
+    if (patch.locale !== undefined) {
+      sets.push('locale = ?');
+      values.push(patch.locale);
+    }
+    if (patch.timezone !== undefined) {
+      sets.push('timezone = ?');
+      values.push(patch.timezone);
+    }
+    if (sets.length === 0) return this.findById(tenantId);
+    values.push(tenantId);
+    const [res] = await this.pool.execute<ResultSetHeader>(
+      `UPDATE tenants SET ${sets.join(', ')} WHERE id = ?`,
+      values,
+    );
+    if (res.affectedRows === 0) return null;
+    return this.findById(tenantId);
+  }
 }

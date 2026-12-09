@@ -1,5 +1,11 @@
 import { extractApiKeyToken, type AuthenticatedKey } from '../application/services/api-key-auth';
-import { formatTimestamp, localizeError, localizeStatus } from '../application/services/localization';
+import {
+  formatTimestamp,
+  localizeError,
+  localizeStatus,
+  resolveRequestLocalization,
+  type ResolvedLocalization,
+} from '../application/services/localization';
 import { getApp, type AppContext } from '../bootstrap';
 import type { DeadLetterEvent, DeliveryAttempt, Destination, Endpoint, WebhookEvent } from '../domain/entities';
 import { AppError, ConflictError, ValidationError } from '../lib/errors';
@@ -12,11 +18,12 @@ export type LocalizationContext = {
 export async function authenticateRequest(
   request: Request,
   requiredScope: string,
-): Promise<{ app: AppContext; auth: AuthenticatedKey }> {
+): Promise<{ app: AppContext; auth: AuthenticatedKey; loc: ResolvedLocalization }> {
   const app = await getApp();
   const token = extractApiKeyToken(request.headers);
   const auth = await app.services.apiKeyAuth.authenticate(token, requiredScope);
-  return { app, auth };
+  const loc = resolveRequestLocalization(request, { locale: auth.locale, timezone: auth.timezone });
+  return { app, auth, loc };
 }
 
 export function parsePositiveIntId(raw: string, label = 'id'): number {

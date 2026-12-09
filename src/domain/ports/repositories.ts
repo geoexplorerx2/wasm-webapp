@@ -33,6 +33,7 @@ export interface TenantRepository {
   findById(id: number): Promise<Tenant | null>;
   findByUlid(ulid: string): Promise<Tenant | null>;
   updatePlan(tenantId: number, planId: number): Promise<Tenant | null>;
+  updateLocalization(tenantId: number, patch: { locale?: string; timezone?: string }): Promise<Tenant | null>;
 }
 
 export interface ApiKeyRepository {
