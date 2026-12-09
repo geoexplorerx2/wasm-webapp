@@ -11,14 +11,16 @@ export class WasmComputeAdapter implements ComputeAdapter {
   readonly name = 'wasm';
 
   private readonly wasm: LoadedWasm;
+  private readonly fallback: ComputeAdapter;
 
-  private constructor(wasm: LoadedWasm) {
+  private constructor(wasm: LoadedWasm, fallback: ComputeAdapter) {
     this.wasm = wasm;
+    this.fallback = fallback;
   }
 
   static async create(wasmPath: string, reference: ComputeAdapter): Promise<WasmComputeAdapter> {
     const wasm = await loadWasm(wasmPath);
-    const adapter = new WasmComputeAdapter(wasm);
+    const adapter = new WasmComputeAdapter(wasm, reference);
     adapter.selfTest(reference);
     return adapter;
   }
@@ -46,10 +48,8 @@ export class WasmComputeAdapter implements ComputeAdapter {
     }
   }
 
-  private assertFits(bytes: number): void {
-    if (bytes > this.wasm.ioSize) {
-      throw new Error(`WASM I/O buffer too small: need ${bytes}, have ${this.wasm.ioSize}`);
-    }
+  private fits(bytes: number): boolean {
+    return bytes <= this.wasm.ioSize;
   }
 
   private callSha256(inPtr: number, inLen: number, outPtr: number): void {
@@ -57,8 +57,10 @@ export class WasmComputeAdapter implements ComputeAdapter {
   }
 
   sha256(data: Buffer): Buffer {
+    if (!this.fits(data.length + 32)) {
+      return this.fallback.sha256(data);
+    }
     const { ioBase, memory } = this.wasm;
-    this.assertFits(data.length + 32);
     memory.set(data, ioBase);
     const out = ioBase + data.length;
     this.callSha256(ioBase, data.length, out);
@@ -66,11 +68,13 @@ export class WasmComputeAdapter implements ComputeAdapter {
   }
 
   hmacSha256(key: Buffer, data: Buffer): Buffer {
+    if (!this.fits(key.length + data.length + 32)) {
+      return this.fallback.hmacSha256(key, data);
+    }
     const { ioBase, memory } = this.wasm;
     const keyOff = ioBase;
     const msgOff = keyOff + key.length;
     const outOff = msgOff + data.length;
-    this.assertFits(key.length + data.length + 32);
     memory.set(key, keyOff);
     memory.set(data, msgOff);
     this.wasm.exports.hmac_sha256(keyOff, key.length, msgOff, data.length, outOff);
@@ -78,8 +82,10 @@ export class WasmComputeAdapter implements ComputeAdapter {
   }
 
   constantTimeEqual(a: Buffer, b: Buffer): boolean {
+    if (!this.fits(a.length + b.length)) {
+      return this.fallback.constantTimeEqual(a, b);
+    }
     const { ioBase, memory } = this.wasm;
-    this.assertFits(a.length + b.length);
     memory.set(a, ioBase);
     memory.set(b, ioBase + a.length);
     return this.wasm.exports.const_time_equal(ioBase, a.length, ioBase + a.length, b.length) === 1;

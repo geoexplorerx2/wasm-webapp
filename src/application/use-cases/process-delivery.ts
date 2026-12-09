@@ -11,7 +11,7 @@ import type {
   TenantRepository,
   WebhookEventRepository,
 } from '../../domain/ports/repositories';
-import { nowUtc6 } from '../../lib/datetime';
+import { nowUtc6, toMySqlUtc6 } from '../../lib/datetime';
 import { uuidv7 } from '../../lib/uuid';
 import { ConfigResolution } from '../services/config-resolution';
 import { computeBackoff, isRetryable } from '../services/retry-policy';
@@ -90,6 +90,26 @@ export class ProcessDeliveryUseCase {
       }
     }
 
+    // Validation rule (fails non-retryably -> dead-letter if it does not pass).
+    const validationRuleId = this.resolution.resolveValidationRuleId(destination, subscription);
+    if (validationRuleId) {
+      const rule = await this.rules.findById(validationRuleId);
+      if (rule) {
+        const context = this.buildContext(event);
+        let valid = true;
+        try {
+          valid = this.rulesEval.evaluate(rule.expression, context);
+        } catch (err) {
+          this.logger.warn('validation rule evaluation failed', { ruleId: rule.id, err });
+          valid = false;
+        }
+        if (!valid) {
+          await this.finishFailure(job, destination, subscription, 'validation', 'Payload failed validation rule');
+          return;
+        }
+      }
+    }
+
     // Destination rate limit (subscription -> destination -> plan ceiling).
     const limit = this.resolution.resolveRateLimit(destination, subscription, plan);
     if (!(await this.rateLimiter.check(`dest:${destination.id}`, limit.requestsPerSecond, 1))) {
@@ -107,7 +127,11 @@ export class ProcessDeliveryUseCase {
     try {
       const res = await this.fetchWithTimeout(
         destination.url,
-        { method: destination.method, headers: requestHeaders, body },
+        {
+          method: destination.method,
+          headers: requestHeaders,
+          body: destination.method === 'GET' || destination.method === 'HEAD' ? undefined : new Uint8Array(body),
+        },
         destination.timeoutMs,
       );
       statusCode = res.status;
@@ -167,9 +191,12 @@ export class ProcessDeliveryUseCase {
     const policy = this.resolution.resolveRetryPolicy(destination, subscription);
     const retryable = isRetryable(policy, errorClass);
     const exhausted = job.attemptNumber >= policy.maxAttempts;
+    const willRetry = retryable && !exhausted;
+    const delay = willRetry ? computeBackoff(policy, job.attemptNumber + 1) : 0;
+    const nextRetryAt = willRetry ? toMySqlUtc6(new Date(Date.now() + delay)) : null;
 
     await this.attempts.updateOutcome(job.attemptId, job.attemptCreatedAt, {
-      status: retryable && !exhausted ? 'failed' : 'dead_letter',
+      status: willRetry ? 'failed' : 'dead_letter',
       responseStatusCode: extra.statusCode ?? null,
       responseHeaders: extra.responseHeaders ?? null,
       responseBody: extra.responseBody ?? null,
@@ -177,11 +204,11 @@ export class ProcessDeliveryUseCase {
       errorClass,
       errorMessage,
       retryable,
+      nextRetryAt,
       completedAt: nowUtc6(),
     });
 
-    if (retryable && !exhausted) {
-      const delay = computeBackoff(policy, job.attemptNumber + 1);
+    if (willRetry) {
       await this.queue.enqueue(
         {
           eventId: job.eventId,

@@ -20,7 +20,8 @@
     "dotenv": "^16.4.5",
     "ioredis": "^5.4.1",
     "minio": "^8.0.1",
-    "mysql2": "^3.11.0"
+    "mysql2": "^3.11.0",
+    "swagger-ui-dist": "^5.18.2"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
