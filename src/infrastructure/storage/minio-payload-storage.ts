@@ -9,7 +9,7 @@ import type { PayloadDescriptor, PayloadStorageRepository } from '../../domain/p
 export class MinioPayloadStorage implements PayloadStorageRepository {
   private readonly client: Client;
   private readonly bucket: string;
-  private ensured = false;
+  private ensurePromise: Promise<void> | null = null;
 
   constructor() {
     this.client = new Client({
@@ -23,12 +23,18 @@ export class MinioPayloadStorage implements PayloadStorageRepository {
   }
 
   private async ensureBucket(): Promise<void> {
-    if (this.ensured) return;
-    const exists = await this.client.bucketExists(this.bucket);
-    if (!exists) {
-      await this.client.makeBucket(this.bucket);
+    if (!this.ensurePromise) {
+      this.ensurePromise = (async () => {
+        const exists = await this.client.bucketExists(this.bucket);
+        if (!exists) {
+          await this.client.makeBucket(this.bucket);
+        }
+      })().catch((err) => {
+        this.ensurePromise = null;
+        throw err;
+      });
     }
-    this.ensured = true;
+    await this.ensurePromise;
   }
 
   async putObject(key: string, data: Buffer, contentType: string): Promise<string> {

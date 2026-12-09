@@ -2,6 +2,7 @@ import type { RowDataPacket } from 'mysql2/promise';
 import type { Subscription } from '../../../domain/entities';
 import type { SubscriptionRepository } from '../../../domain/ports/repositories';
 import type { DbPool } from '../connection';
+import { mapRateLimit, mapRetryPolicy } from '../json-mappers';
 import type { RateLimit, RetryPolicy } from '../../../domain/value-objects';
 
 type SubscriptionRow = RowDataPacket & {
@@ -27,8 +28,8 @@ function map(row: SubscriptionRow): Subscription {
     enabled: row.enabled === 1,
     filterRuleId: row.filter_rule_id,
     validationRuleId: row.validation_rule_id,
-    retryPolicy: row.retry_policy,
-    rateLimit: row.rate_limit,
+    retryPolicy: row.retry_policy ? mapRetryPolicy(row.retry_policy) : null,
+    rateLimit: mapRateLimit(row.rate_limit),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

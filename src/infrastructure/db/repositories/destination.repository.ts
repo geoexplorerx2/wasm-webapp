@@ -2,6 +2,7 @@ import type { RowDataPacket } from 'mysql2/promise';
 import type { Destination } from '../../../domain/entities';
 import type { DestinationRepository } from '../../../domain/ports/repositories';
 import type { DbPool } from '../connection';
+import { mapRateLimit, mapRetryPolicy } from '../json-mappers';
 import type { RateLimit, RetryPolicy } from '../../../domain/value-objects';
 
 type DestinationRow = RowDataPacket & {
@@ -41,9 +42,9 @@ function map(row: DestinationRow): Destination {
     signatureHeader: row.signature_header,
     filterRuleId: row.filter_rule_id,
     validationRuleId: row.validation_rule_id,
-    retryPolicy: row.retry_policy,
+    retryPolicy: mapRetryPolicy(row.retry_policy),
     timeoutMs: row.timeout_ms,
-    rateLimit: row.rate_limit,
+    rateLimit: mapRateLimit(row.rate_limit),
     maxPayloadBytes: row.max_payload_bytes,
     status: row.status,
     metadata: row.metadata,

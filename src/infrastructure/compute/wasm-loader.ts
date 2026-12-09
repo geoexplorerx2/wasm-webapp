@@ -1,41 +1,125 @@
 import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import path from 'node:path';
+
+/** Mirrors wasm_compute::StatusCode in cpp/include/types.hpp. */
+export enum WasmStatusCode {
+  Ok = 0,
+  InvalidArgument = 1,
+  BufferTooSmall = 2,
+  OutOfMemory = 3,
+  SignatureMismatch = 4,
+  MalformedJson = 5,
+  MaxDepthExceeded = 6,
+  InvalidRule = 7,
+  ValidationFailed = 8,
+}
 
 /** The flat C ABI exported by server-wasm/compute.wasm. */
 export type WasmExports = {
   memory: WebAssembly.Memory;
   io_buffer: () => number;
   io_buffer_size: () => number;
+  wasm_alloc: (size: number) => number;
+  wasm_free: (ptr: number) => number;
+  last_error_code: () => number;
+  last_error_offset: () => number;
+  last_error_message: () => number;
+  last_error_message_len: () => number;
   sha256: (inPtr: number, inLen: number, outPtr: number) => number;
   hmac_sha256: (keyPtr: number, keyLen: number, msgPtr: number, msgLen: number, outPtr: number) => number;
+  verify_hmac_sha256: (
+    keyPtr: number,
+    keyLen: number,
+    msgPtr: number,
+    msgLen: number,
+    sigPtr: number,
+    sigLen: number,
+  ) => number;
   const_time_equal: (aPtr: number, aLen: number, bPtr: number, bLen: number) => number;
+  validate_json_payload: (payloadPtr: number, payloadLen: number, maxBytes: number) => number;
+  evaluate_rule_json: (
+    rulePtr: number,
+    ruleLen: number,
+    ctxPtr: number,
+    ctxLen: number,
+    outMatchedPtr: number,
+  ) => number;
 };
 
-export type LoadedWasm = {
-  exports: WasmExports;
-  memory: Uint8Array;
-  ioBase: number;
-  ioSize: number;
+export type WasmErrorDetail = {
+  code: WasmStatusCode;
+  offset: number;
+  message: string;
 };
+
+export class LoadedWasm {
+  readonly exports: WasmExports;
+  readonly ioBase: number;
+  readonly ioSize: number;
+  private view: Uint8Array;
+
+  constructor(exports: WasmExports) {
+    this.exports = exports;
+    this.ioBase = exports.io_buffer();
+    this.ioSize = exports.io_buffer_size();
+    this.view = new Uint8Array(exports.memory.buffer);
+  }
+
+  /** Always returns a valid view over linear memory (re-acquires if buffer resized). */
+  mem(): Uint8Array {
+    if (this.view.buffer !== this.exports.memory.buffer) {
+      this.view = new Uint8Array(this.exports.memory.buffer);
+    }
+    return this.view;
+  }
+
+  /** Allocate `size` bytes on the C++ HeapAllocator, run `fn`, and always free. */
+  withAlloc<T>(size: number, fn: (ptr: number) => T): T {
+    const allocSize = Math.max(1, size);
+    const ptr = this.exports.wasm_alloc(allocSize);
+    if (ptr === 0) {
+      throw new Error(`WASM heap allocation failed for ${allocSize} bytes`);
+    }
+    try {
+      return fn(ptr);
+    } finally {
+      this.exports.wasm_free(ptr);
+    }
+  }
+
+  /** Copy `bytes` into an allocated WASM buffer, run `fn`, and always free. */
+  withBytes<T>(bytes: Uint8Array, fn: (ptr: number, len: number) => T): T {
+    return this.withAlloc(bytes.length, (ptr) => {
+      if (bytes.length > 0) {
+        this.mem().set(bytes, ptr);
+      }
+      return fn(ptr, bytes.length);
+    });
+  }
+
+  /** Read structured error details set by the last C++ class invocation. */
+  readLastError(): WasmErrorDetail {
+    const code = this.exports.last_error_code() as WasmStatusCode;
+    const offset = this.exports.last_error_offset();
+    const msgPtr = this.exports.last_error_message();
+    const msgLen = this.exports.last_error_message_len();
+    const bytes = this.mem().subarray(msgPtr, msgPtr + msgLen);
+    return {
+      code,
+      offset,
+      message: Buffer.from(bytes).toString('utf8'),
+    };
+  }
+}
 
 /**
- * Load and instantiate the bare wasm32 compute module once. The C++ module
- * exposes a shared I/O buffer (io_buffer/io_buffer_size) that the adapter
- * writes inputs into and reads outputs from.
+ * Load and instantiate the bare wasm32 compute module once.
+ * Uses process.cwd() so path resolution works across Next.js/tsx workers.
  */
 export async function loadWasm(wasmPath: string): Promise<LoadedWasm> {
-  const absolute = resolve(process.cwd(), wasmPath);
-  const bytes = await readFile(absolute);
-  const { instance } = await WebAssembly.instantiate(bytes);
+  const absolute = path.resolve(/*turbopackIgnore: true*/ process.cwd(), wasmPath);
+  const bytes = await readFile(/*turbopackIgnore: true*/ absolute);
+  const { instance } = await WebAssembly.instantiate(new Uint8Array(bytes));
   const exports = instance.exports as unknown as WasmExports;
-
-  const ioBase = exports.io_buffer();
-  const ioSize = exports.io_buffer_size();
-
-  return {
-    exports,
-    memory: new Uint8Array(exports.memory.buffer),
-    ioBase,
-    ioSize,
-  };
+  return new LoadedWasm(exports);
 }

@@ -1,7 +1,12 @@
+export type JsonValidationResult = {
+  valid: boolean;
+  error?: string;
+};
+
 /**
  * ComputeAdapter port — the seam for performance-sensitive operations that can
  * be offloaded to C++/WebAssembly. Implementations:
- *   - WasmComputeAdapter   (src/infrastructure/compute/wasm-compute-adapter.ts)
+ *   - WasmComputeAdapter       (src/infrastructure/compute/wasm-compute-adapter.ts)
  *   - NodeCryptoComputeAdapter (src/infrastructure/compute/node-compute-adapter.ts)
  */
 export interface ComputeAdapter {
@@ -16,4 +21,13 @@ export interface ComputeAdapter {
 
   /** Constant-time comparison of two byte strings. */
   constantTimeEqual(a: Buffer, b: Buffer): boolean;
+
+  /** Compute HMAC-SHA256 and compare against `signature` in constant time. */
+  verifyHmacSha256(key: Buffer, data: Buffer, signature: Buffer): boolean;
+
+  /** Validate non-empty UTF-8 JSON payload and optional byte-size ceiling. */
+  validateJsonPayload(payload: Buffer, maxBytes?: number): JsonValidationResult;
+
+  /** Evaluate a JSON-AST filter/validation rule against a context object. */
+  evaluateRule(expression: unknown, context: Record<string, unknown>): boolean;
 }

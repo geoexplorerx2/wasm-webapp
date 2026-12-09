@@ -2,6 +2,7 @@ import type { RowDataPacket } from 'mysql2/promise';
 import type { Tenant } from '../../../domain/entities';
 import type { TenantRepository } from '../../../domain/ports/repositories';
 import type { DbPool } from '../connection';
+import { mapQuotaLimits } from '../json-mappers';
 import type { QuotaLimits } from '../../../domain/value-objects';
 
 type TenantRow = RowDataPacket & {
@@ -30,7 +31,7 @@ function map(row: TenantRow): Tenant {
     status: row.status,
     locale: row.locale,
     timezone: row.timezone,
-    quotaLimits: row.quota_limits,
+    quotaLimits: row.quota_limits ? mapQuotaLimits(row.quota_limits) : null,
     metadata: row.metadata,
     deletedAt: row.deleted_at,
     createdAt: row.created_at,

@@ -6,7 +6,7 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   // Keep the native/CommonJS database, queue, and storage drivers out of the
   // server bundle so the API routes can use them in the Node.js runtime.
-  serverExternalPackages: ['mysql2', 'ioredis', 'bullmq', 'minio'],
+  serverExternalPackages: ['mysql2', 'ioredis', 'bullmq', 'minio', 'swagger-ui-dist'],
   async headers() {
     return [
       {

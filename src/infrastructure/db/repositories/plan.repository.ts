@@ -2,6 +2,7 @@ import type { RowDataPacket } from 'mysql2/promise';
 import type { Plan } from '../../../domain/entities';
 import type { PlanRepository } from '../../../domain/ports/repositories';
 import type { DbPool } from '../connection';
+import { mapPrice, mapQuotaLimits } from '../json-mappers';
 import type { Price, QuotaLimits } from '../../../domain/value-objects';
 
 type PlanRow = RowDataPacket & {
@@ -22,8 +23,8 @@ function map(row: PlanRow): Plan {
     code: row.code,
     name: row.name,
     description: row.description,
-    quotaLimits: row.quota_limits,
-    price: row.price,
+    quotaLimits: mapQuotaLimits(row.quota_limits),
+    price: mapPrice(row.price),
     isActive: row.is_active === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

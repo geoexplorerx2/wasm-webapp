@@ -41,7 +41,7 @@ export interface RateLimiter {
 export type DeliveryJobData = {
   eventId: Uuid;
   eventCreatedAt: string;
-  endpointId: number;
+  endpointId: number | null;
   destinationId: number;
   subscriptionId: number | null;
   /** Attempt id/created_at pre-allocated by the producer (used for the composite PK). */

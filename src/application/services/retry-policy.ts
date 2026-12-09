@@ -1,5 +1,5 @@
-import type { ErrorClass } from '../domain/entities';
-import type { RetryPolicy } from '../domain/value-objects';
+import type { ErrorClass } from '../../domain/entities';
+import type { RetryPolicy } from '../../domain/value-objects';
 
 /** Compute the backoff delay (ms) for a given retry attempt number. */
 export function computeBackoff(policy: RetryPolicy, attemptNumber: number): number {
