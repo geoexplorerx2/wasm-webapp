@@ -464,6 +464,41 @@ export function buildOpenApiSpec(serverUrl = '/'): Record<string, unknown> {
           },
         },
       },
+      '/api/tenant/localization': {
+        get: {
+          tags: ['Plans & Billing'],
+          summary: 'Get tenant locale, timezone, and supported locales (en_US, fa_IR, tr_TR)',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          parameters: [
+            { name: 'locale', in: 'query', required: false, schema: { type: 'string', enum: ['en_US', 'fa_IR', 'tr_TR'] } },
+            { name: 'timezone', in: 'query', required: false, schema: { type: 'string' } },
+          ],
+          responses: { '200': { description: 'Tenant localization settings.' } },
+        },
+        patch: {
+          tags: ['Plans & Billing'],
+          summary: 'Update tenant locale and/or IANA timezone',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    locale: { type: 'string', enum: ['en_US', 'fa_IR', 'tr_TR'] },
+                    timezone: { type: 'string', example: 'Asia/Tehran' },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': { description: 'Updated tenant localization.' },
+            '422': { description: 'Unsupported locale or invalid IANA timezone.' },
+          },
+        },
+      },
       '/api/compute': {
         get: {
           tags: ['Compute'],

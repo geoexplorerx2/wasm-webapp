@@ -1,38 +1,48 @@
-import { formatTimestamp, localizeStatus } from '../../../../src/application/services/localization';
+import {
+  formatTimestamp,
+  localizeStatus,
+  resolveRequestLocalization,
+} from '../../../../src/application/services/localization';
+import { toMySqlUtc6 } from '../../../../src/lib/datetime';
 import { ConflictError, NotFoundError, ValidationError } from '../../../../src/lib/errors';
 import { authenticateRequest, handleApiError, parseJsonBody } from '../../../../src/presentation/api-helpers';
 
 export async function GET(request: Request): Promise<Response> {
-  let locale: string | undefined;
+  let locale: string = resolveRequestLocalization(request).locale;
   try {
-    const { app, auth } = await authenticateRequest(request, 'plans:read');
-    locale = auth.locale;
+    const { app, auth, loc } = await authenticateRequest(request, 'plans:read');
+    locale = loc.locale;
 
     const tenant = await app.repos.tenants.findById(auth.tenantId);
     if (!tenant) throw new NotFoundError('Tenant not found');
 
     const plan = tenant.planId ? await app.repos.plans.findById(tenant.planId) : null;
     const regionParam = new URL(request.url).searchParams.get('region');
-    const [endpointsCount, destinationsCount] = await Promise.all([
+    const now = new Date();
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0));
+    const nextMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0, 0));
+
+    const [endpointsCount, destinationsCount, monthlyEventsCount] = await Promise.all([
       app.repos.endpoints.countActiveByTenant(tenant.id),
       app.repos.destinations.countActiveByTenant(tenant.id),
+      app.repos.events.countByTenantInRange(tenant.id, toMySqlUtc6(monthStart), toMySqlUtc6(nextMonthStart)),
     ]);
 
     return Response.json({
       tenantId: tenant.id,
-      locale: tenant.locale,
-      timezone: tenant.timezone,
+      locale: loc.locale,
+      timezone: loc.timezone,
       status: tenant.status,
-      statusLabel: localizeStatus(tenant.status, tenant.locale),
+      statusLabel: localizeStatus(tenant.status, loc.locale),
       createdAt: tenant.createdAt,
-      createdAtLocal: formatTimestamp(tenant.createdAt, tenant.locale, tenant.timezone),
+      createdAtLocal: formatTimestamp(tenant.createdAt, loc.locale, loc.timezone),
       plan: plan
         ? {
             id: plan.id,
             code: plan.code,
             name: plan.name,
             description: plan.description,
-            price: app.services.pricing.resolvePlanPrice(plan, tenant, regionParam),
+            price: app.services.pricing.resolvePlanPrice(plan, tenant, regionParam, loc.locale),
             quotaLimits: plan.quotaLimits,
           }
         : null,
@@ -40,6 +50,7 @@ export async function GET(request: Request): Promise<Response> {
       usage: {
         endpoints: endpointsCount,
         destinations: destinationsCount,
+        monthlyEvents: monthlyEventsCount,
       },
     });
   } catch (err) {
@@ -48,10 +59,10 @@ export async function GET(request: Request): Promise<Response> {
 }
 
 export async function PATCH(request: Request): Promise<Response> {
-  let locale: string | undefined;
+  let locale: string = resolveRequestLocalization(request).locale;
   try {
-    const { app, auth } = await authenticateRequest(request, 'plans:write');
-    locale = auth.locale;
+    const { app, auth, loc } = await authenticateRequest(request, 'plans:write');
+    locale = loc.locale;
 
     const body = await parseJsonBody(request);
     const planCode = typeof body.planCode === 'string' ? body.planCode.trim() : undefined;

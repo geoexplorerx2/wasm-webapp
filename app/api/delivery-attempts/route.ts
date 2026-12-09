@@ -10,8 +10,8 @@ import {
 export async function GET(request: Request): Promise<Response> {
   let locale: string | undefined;
   try {
-    const { app, auth } = await authenticateRequest(request, 'delivery_attempts:read');
-    locale = auth.locale;
+    const { app, auth, loc } = await authenticateRequest(request, 'delivery_attempts:read');
+    locale = loc.locale;
     const url = new URL(request.url);
     const { limit, offset } = parsePagination(url);
     const eventIdParam = url.searchParams.get('eventId');
@@ -35,7 +35,7 @@ export async function GET(request: Request): Promise<Response> {
       offset,
     });
 
-    return Response.json({ items: items.map((a) => serializeAttempt(a, auth)), limit, offset });
+    return Response.json({ items: items.map((a) => serializeAttempt(a, loc)), limit, offset });
   } catch (err) {
     return handleApiError(err, locale);
   }

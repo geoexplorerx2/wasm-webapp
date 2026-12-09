@@ -9,8 +9,8 @@ import {
 export async function GET(request: Request): Promise<Response> {
   let locale: string | undefined;
   try {
-    const { app, auth } = await authenticateRequest(request, 'dead_letters:read');
-    locale = auth.locale;
+    const { app, auth, loc } = await authenticateRequest(request, 'dead_letters:read');
+    locale = loc.locale;
     const url = new URL(request.url);
     const { limit, offset } = parsePagination(url);
     const statusParam = url.searchParams.get('status');
@@ -23,7 +23,7 @@ export async function GET(request: Request): Promise<Response> {
       offset,
     });
 
-    return Response.json({ items: items.map((d) => serializeDeadLetter(d, auth)), limit, offset });
+    return Response.json({ items: items.map((d) => serializeDeadLetter(d, loc)), limit, offset });
   } catch (err) {
     return handleApiError(err, locale);
   }

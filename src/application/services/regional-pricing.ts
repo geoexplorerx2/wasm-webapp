@@ -1,10 +1,11 @@
+import { resolveSupportedLocale, t, toIntlLocale } from '../../../i18n';
 import type { Plan, Tenant } from '../../domain/entities';
 import type { Price, RegionalPrice } from '../../domain/value-objects';
-import { normalizeLocale } from './localization';
 
 export type ResolvedPrice = RegionalPrice & {
   region: string;
   formatted: string;
+  billingPeriodLabel: string;
 };
 
 const ZERO_DECIMAL_CURRENCIES = new Set(['IRR', 'JPY', 'KRW', 'VND']);
@@ -24,8 +25,8 @@ export class RegionalPricingService {
         return metaRegion.trim().toUpperCase();
       }
     }
-    const canonical = normalizeLocale(tenant.locale);
-    const parts = canonical.split('-');
+    const loc = resolveSupportedLocale(tenant.locale);
+    const parts = loc.split('_');
     const country = parts.length > 1 ? parts[parts.length - 1].toUpperCase() : 'US';
     return country;
   }
@@ -34,15 +35,19 @@ export class RegionalPricingService {
     plan: Pick<Plan, 'price'>,
     tenant: Pick<Tenant, 'locale' | 'metadata'>,
     explicitRegion?: string | null,
+    localeOverride?: string | null,
   ): ResolvedPrice | null {
     if (!plan.price) return null;
-    const region = this.resolveRegion(tenant, explicitRegion);
+    const effectiveLocale = localeOverride ?? tenant.locale;
+    const region = this.resolveRegion({ locale: effectiveLocale, metadata: tenant.metadata }, explicitRegion);
     const selected = this.pickPriceForRegion(plan.price, region);
-    const formatted = this.formatPrice(selected, tenant.locale);
+    const formatted = this.formatPrice(selected, effectiveLocale);
+    const periodKey = selected.billingPeriod === 'year' ? 'billingPeriodYear' : 'billingPeriodMonth';
     return {
       ...selected,
       region,
       formatted,
+      billingPeriodLabel: t(periodKey, effectiveLocale),
     };
   }
 
@@ -57,7 +62,7 @@ export class RegionalPricingService {
   }
 
   formatPrice(price: RegionalPrice, locale?: string | null): string {
-    const loc = normalizeLocale(locale);
+    const loc = toIntlLocale(locale);
     const currency = price.currency.toUpperCase();
     const majorAmount = ZERO_DECIMAL_CURRENCIES.has(currency) ? price.amountCents : price.amountCents / 100;
     try {
