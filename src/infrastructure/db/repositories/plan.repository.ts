@@ -43,4 +43,11 @@ export class MySqlPlanRepository implements PlanRepository {
     const [rows] = await this.pool.execute<PlanRow[]>('SELECT * FROM plans WHERE code = ?', [code]);
     return rows[0] ? map(rows[0]) : null;
   }
+
+  async listActive(): Promise<Plan[]> {
+    const [rows] = await this.pool.execute<PlanRow[]>(
+      'SELECT * FROM plans WHERE is_active = 1 ORDER BY id ASC',
+    );
+    return rows.map(map);
+  }
 }

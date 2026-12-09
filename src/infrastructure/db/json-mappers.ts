@@ -6,6 +6,7 @@ import {
   type Price,
   type QuotaLimits,
   type RateLimit,
+  type RegionalPrice,
   type RetryPolicy,
 } from '../../domain/value-objects';
 
@@ -44,14 +45,31 @@ export function mapQuotaLimits(raw: unknown): QuotaLimits {
   };
 }
 
-/** Normalize MySQL JSON price. */
+/** Normalize MySQL JSON price (including optional regionalPrices map). */
 export function mapPrice(raw: unknown): Price | null {
   const rec = asRecord(raw);
   if (!rec) return null;
+
+  const regionalRaw = asRecord(rec.regionalPrices ?? rec.regional_prices);
+  let regionalPrices: Record<string, RegionalPrice> | undefined;
+  if (regionalRaw) {
+    regionalPrices = {};
+    for (const [regionKey, val] of Object.entries(regionalRaw)) {
+      const r = asRecord(val);
+      if (!r) continue;
+      regionalPrices[regionKey.toUpperCase()] = {
+        currency: String(r.currency ?? rec.currency ?? 'USD'),
+        amountCents: num(r, 'amountCents', 'amount_cents', 0),
+        billingPeriod: String(r.billingPeriod ?? r.billing_period ?? rec.billingPeriod ?? rec.billing_period ?? 'month'),
+      };
+    }
+  }
+
   return {
     currency: String(rec.currency ?? 'USD'),
     amountCents: num(rec, 'amountCents', 'amount_cents', 0),
     billingPeriod: String(rec.billingPeriod ?? rec.billing_period ?? 'month'),
+    ...(regionalPrices ? { regionalPrices } : {}),
   };
 }
 

@@ -7,8 +7,10 @@ import {
 } from '../../../src/presentation/api-helpers';
 
 export async function GET(request: Request): Promise<Response> {
+  let locale: string | undefined;
   try {
     const { app, auth } = await authenticateRequest(request, 'events:read');
+    locale = auth.locale;
     const url = new URL(request.url);
     const { limit, offset } = parsePagination(url);
     const endpointIdParam = url.searchParams.get('endpointId');
@@ -21,8 +23,8 @@ export async function GET(request: Request): Promise<Response> {
       offset,
     });
 
-    return Response.json({ items: items.map(serializeEvent), limit, offset });
+    return Response.json({ items: items.map((ev) => serializeEvent(ev, auth)), limit, offset });
   } catch (err) {
-    return handleApiError(err);
+    return handleApiError(err, locale);
   }
 }

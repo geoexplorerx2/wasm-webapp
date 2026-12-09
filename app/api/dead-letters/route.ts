@@ -1,9 +1,16 @@
 import type { DeadLetterStatus } from '../../../src/domain/entities';
-import { authenticateRequest, handleApiError, parsePagination } from '../../../src/presentation/api-helpers';
+import {
+  authenticateRequest,
+  handleApiError,
+  parsePagination,
+  serializeDeadLetter,
+} from '../../../src/presentation/api-helpers';
 
 export async function GET(request: Request): Promise<Response> {
+  let locale: string | undefined;
   try {
     const { app, auth } = await authenticateRequest(request, 'dead_letters:read');
+    locale = auth.locale;
     const url = new URL(request.url);
     const { limit, offset } = parsePagination(url);
     const statusParam = url.searchParams.get('status');
@@ -16,8 +23,8 @@ export async function GET(request: Request): Promise<Response> {
       offset,
     });
 
-    return Response.json({ items, limit, offset });
+    return Response.json({ items: items.map((d) => serializeDeadLetter(d, auth)), limit, offset });
   } catch (err) {
-    return handleApiError(err);
+    return handleApiError(err, locale);
   }
 }

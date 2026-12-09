@@ -28,10 +28,14 @@ export type QuotaLimits = {
   rateLimitRps: number;
 };
 
-export type Price = {
+export type RegionalPrice = {
   currency: string;
   amountCents: number;
   billingPeriod: string;
+};
+
+export type Price = RegionalPrice & {
+  regionalPrices?: Record<string, RegionalPrice>;
 };
 
 export const DEFAULT_RETRY_POLICY: RetryPolicy = {

@@ -26,11 +26,13 @@ import type {
 export interface PlanRepository {
   findById(id: number): Promise<Plan | null>;
   findByCode(code: string): Promise<Plan | null>;
+  listActive(): Promise<Plan[]>;
 }
 
 export interface TenantRepository {
   findById(id: number): Promise<Tenant | null>;
   findByUlid(ulid: string): Promise<Tenant | null>;
+  updatePlan(tenantId: number, planId: number): Promise<Tenant | null>;
 }
 
 export interface ApiKeyRepository {

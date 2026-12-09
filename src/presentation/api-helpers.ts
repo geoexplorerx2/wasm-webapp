@@ -1,7 +1,13 @@
 import { extractApiKeyToken, type AuthenticatedKey } from '../application/services/api-key-auth';
+import { formatTimestamp, localizeError, localizeStatus } from '../application/services/localization';
 import { getApp, type AppContext } from '../bootstrap';
-import type { DeliveryAttempt, Destination, Endpoint, WebhookEvent } from '../domain/entities';
+import type { DeadLetterEvent, DeliveryAttempt, Destination, Endpoint, WebhookEvent } from '../domain/entities';
 import { AppError, ConflictError, ValidationError } from '../lib/errors';
+
+export type LocalizationContext = {
+  locale?: string | null;
+  timezone?: string | null;
+};
 
 export async function authenticateRequest(
   request: Request,
@@ -42,42 +48,77 @@ export function parsePagination(url: URL): { limit: number; offset: number } {
   return { limit, offset };
 }
 
-export function handleApiError(err: unknown): Response {
+export function handleApiError(err: unknown, locale?: string | null): Response {
   if (err instanceof AppError) {
-    return Response.json({ error: err.code, message: err.message }, { status: err.status });
+    return Response.json(
+      { error: err.code, message: localizeError(err.code, err.message, locale) },
+      { status: err.status },
+    );
   }
   if (err && typeof err === 'object' && 'code' in err) {
     const code = (err as { code?: unknown }).code;
     if (code === 'ER_DUP_ENTRY') {
       const conflict = new ConflictError('Resource already exists');
-      return Response.json({ error: conflict.code, message: conflict.message }, { status: conflict.status });
+      return Response.json(
+        { error: conflict.code, message: localizeError(conflict.code, conflict.message, locale) },
+        { status: conflict.status },
+      );
     }
   }
-  return Response.json({ error: 'INTERNAL', message: 'Internal server error' }, { status: 500 });
+  return Response.json(
+    { error: 'INTERNAL', message: localizeError('INTERNAL', 'Internal server error', locale) },
+    { status: 500 },
+  );
 }
 
-export function serializeEndpoint(ep: Endpoint) {
+export function serializeEndpoint(ep: Endpoint, loc?: LocalizationContext) {
   const { signingSecretEnc, ...rest } = ep;
-  return { ...rest, hasSigningSecret: signingSecretEnc !== null };
+  return {
+    ...rest,
+    hasSigningSecret: signingSecretEnc !== null,
+    statusLabel: localizeStatus(ep.status, loc?.locale),
+    createdAtLocal: formatTimestamp(ep.createdAt, loc?.locale, loc?.timezone),
+    updatedAtLocal: formatTimestamp(ep.updatedAt, loc?.locale, loc?.timezone),
+  };
 }
 
-export function serializeDestination(dest: Destination) {
+export function serializeDestination(dest: Destination, loc?: LocalizationContext) {
   const { signingSecretEnc, ...rest } = dest;
-  return { ...rest, hasSigningSecret: signingSecretEnc !== null };
+  return {
+    ...rest,
+    hasSigningSecret: signingSecretEnc !== null,
+    statusLabel: localizeStatus(dest.status, loc?.locale),
+    createdAtLocal: formatTimestamp(dest.createdAt, loc?.locale, loc?.timezone),
+    updatedAtLocal: formatTimestamp(dest.updatedAt, loc?.locale, loc?.timezone),
+  };
 }
 
-export function serializeEvent(ev: WebhookEvent) {
+export function serializeEvent(ev: WebhookEvent, loc?: LocalizationContext) {
   return {
     ...ev,
     payload: ev.payload ? ev.payload.toString('utf8') : null,
     payloadHash: ev.payloadHash ? ev.payloadHash.toString('hex') : null,
+    statusLabel: localizeStatus(ev.status, loc?.locale),
+    createdAtLocal: formatTimestamp(ev.createdAt, loc?.locale, loc?.timezone),
   };
 }
 
-export function serializeAttempt(a: DeliveryAttempt) {
+export function serializeAttempt(a: DeliveryAttempt, loc?: LocalizationContext) {
   return {
     ...a,
     requestBody: a.requestBody ? a.requestBody.toString('utf8') : null,
     responseBody: a.responseBody ? a.responseBody.toString('utf8') : null,
+    statusLabel: localizeStatus(a.status, loc?.locale),
+    createdAtLocal: formatTimestamp(a.createdAt, loc?.locale, loc?.timezone),
+    completedAtLocal: formatTimestamp(a.completedAt, loc?.locale, loc?.timezone),
+  };
+}
+
+export function serializeDeadLetter(dlq: DeadLetterEvent, loc?: LocalizationContext) {
+  return {
+    ...dlq,
+    statusLabel: localizeStatus(dlq.status, loc?.locale),
+    createdAtLocal: formatTimestamp(dlq.createdAt, loc?.locale, loc?.timezone),
+    replayedAtLocal: formatTimestamp(dlq.replayedAt, loc?.locale, loc?.timezone),
   };
 }

@@ -22,6 +22,7 @@ import { RuleEvaluator } from './application/services/rule-evaluator';
 import { ConfigResolution } from './application/services/config-resolution';
 import { PayloadManager } from './application/services/payload-manager';
 import { QuotaService } from './application/services/quota';
+import { RegionalPricingService } from './application/services/regional-pricing';
 import { ApiKeyAuthService } from './application/services/api-key-auth';
 import { IngestWebhookUseCase } from './application/use-cases/ingest-webhook';
 import { ProcessDeliveryUseCase } from './application/use-cases/process-delivery';
@@ -72,6 +73,7 @@ export type AppContext = {
   services: {
     apiKeyAuth: ApiKeyAuthService;
     quota: QuotaService;
+    pricing: RegionalPricingService;
     cipher: SecretCipher;
   };
   useCases: {
@@ -113,6 +115,7 @@ export async function bootstrap(): Promise<AppContext> {
   const resolution = new ConfigResolution();
   const payloadManager = new PayloadManager(storage, compute, config.payload.inlineThresholdBytes, 'events');
   const quota = new QuotaService(endpoints, destinations, events);
+  const pricing = new RegionalPricingService();
   const apiKeyAuth = new ApiKeyAuthService(apiKeys, tenants, compute);
 
   const ingest = new IngestWebhookUseCase(
@@ -171,7 +174,7 @@ export async function bootstrap(): Promise<AppContext> {
       attempts,
       deadLetters,
     },
-    services: { apiKeyAuth, quota, cipher },
+    services: { apiKeyAuth, quota, pricing, cipher },
     useCases: { ingest, processDelivery, replayDeadLetter, discardDeadLetter },
     async close() {
       await queue.close();
