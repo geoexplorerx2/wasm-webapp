@@ -65,30 +65,59 @@ export class NodeCryptoComputeAdapter implements ComputeAdapter {
       case 'not':
         return !this.evalNode(node.operand as RuleNode, ctx);
       case 'eq':
-        return this.get(node.field, ctx) === node.value;
+        return this.strictEqual(this.get(node.field, ctx), node.value);
       case 'neq':
-        return this.get(node.field, ctx) !== node.value;
-      case 'contains':
-        return String(this.get(node.field, ctx)).includes(String(node.value));
-      case 'starts_with':
-        return String(this.get(node.field, ctx)).startsWith(String(node.value));
-      case 'ends_with':
-        return String(this.get(node.field, ctx)).endsWith(String(node.value));
+        return !this.strictEqual(this.get(node.field, ctx), node.value);
+      case 'contains': {
+        const a = this.get(node.field, ctx);
+        return typeof a === 'string' && typeof node.value === 'string' && a.includes(node.value);
+      }
+      case 'starts_with': {
+        const a = this.get(node.field, ctx);
+        return typeof a === 'string' && typeof node.value === 'string' && a.startsWith(node.value);
+      }
+      case 'ends_with': {
+        const a = this.get(node.field, ctx);
+        return typeof a === 'string' && typeof node.value === 'string' && a.endsWith(node.value);
+      }
       case 'gt':
-        return Number(this.get(node.field, ctx)) > Number(node.value);
       case 'gte':
-        return Number(this.get(node.field, ctx)) >= Number(node.value);
       case 'lt':
-        return Number(this.get(node.field, ctx)) < Number(node.value);
-      case 'lte':
-        return Number(this.get(node.field, ctx)) <= Number(node.value);
+      case 'lte': {
+        const a = this.get(node.field, ctx);
+        const b = node.value;
+        if (typeof a !== 'number' || !Number.isFinite(a) || typeof b !== 'number' || !Number.isFinite(b)) {
+          return false;
+        }
+        if (node.op === 'gt') return a > b;
+        if (node.op === 'gte') return a >= b;
+        if (node.op === 'lt') return a < b;
+        return a <= b;
+      }
       case 'exists':
         return this.get(node.field, ctx) !== undefined;
-      case 'regex':
-        return new RegExp(String(node.value)).test(String(this.get(node.field, ctx)));
+      case 'regex': {
+        const a = this.get(node.field, ctx);
+        if (typeof a !== 'string' || typeof node.value !== 'string') return false;
+        try {
+          return new RegExp(node.value).test(a);
+        } catch {
+          return false;
+        }
+      }
       default:
         return false;
     }
+  }
+
+  private strictEqual(a: unknown, b: unknown): boolean {
+    if (a === undefined || b === undefined) return false;
+    if (a === null || b === null) return a === b;
+    if (typeof a !== typeof b) return false;
+    if (typeof a === 'string' || typeof a === 'number' || typeof a === 'boolean') {
+      return a === b;
+    }
+    return false;
   }
 
   private get(field: string | undefined, ctx: Record<string, unknown>): unknown {

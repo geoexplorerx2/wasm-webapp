@@ -138,9 +138,20 @@ export class ProcessDeliveryUseCase {
       return;
     }
 
+    // Transform rule (optional, configured via destination.metadata.transformRuleId).
+    let outboundBody = body;
+    const transformRuleId = this.resolution.resolveTransformRuleId(destination);
+    if (transformRuleId && parsedPayload !== null) {
+      const rule = await this.rules.findById(transformRuleId);
+      if (rule && rule.kind === 'transform') {
+        const transformed = this.rulesEval.applyTransform(rule.expression, parsedPayload);
+        outboundBody = Buffer.from(JSON.stringify(transformed), 'utf8');
+      }
+    }
+
     // Sign outbound request explicitly; never silently send unsigned when signing is configured.
     try {
-      this.applySignature(destination, body, requestHeaders);
+      this.applySignature(destination, outboundBody, requestHeaders);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Outbound signing failed';
       this.logger.error('outbound signing failed', { destinationId: destination.id, error: msg });
@@ -171,7 +182,10 @@ export class ProcessDeliveryUseCase {
         {
           method: destination.method,
           headers: requestHeaders,
-          body: destination.method === 'GET' || destination.method === 'HEAD' ? undefined : new Uint8Array(body),
+          body:
+            destination.method === 'GET' || destination.method === 'HEAD'
+              ? undefined
+              : new Uint8Array(outboundBody),
         },
         destination.timeoutMs,
       );
