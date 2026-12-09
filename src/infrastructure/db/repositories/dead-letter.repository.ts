@@ -101,4 +101,13 @@ export class MySqlDeadLetterRepository implements DeadLetterRepository {
       [replayedAt, uuidToBuffer(replayAttemptId), uuidToBuffer(id), createdAt],
     );
   }
+
+  async markDiscarded(id: Uuid, createdAt: string): Promise<void> {
+    await this.pool.execute(
+      `UPDATE dead_letter_events
+          SET status = 'discarded'
+        WHERE id = ? AND created_at = ?`,
+      [uuidToBuffer(id), createdAt],
+    );
+  }
 }

@@ -3,6 +3,7 @@ import type { Endpoint, SignatureStatus } from '../../domain/entities';
 import type { DeliveryQueue, IdempotencyStore, Logger, RateLimiter } from '../../domain/ports/infrastructure';
 import type {
   EndpointRepository,
+  PlanRepository,
   SubscriptionRepository,
   TenantRepository,
   WebhookEventRepository,
@@ -11,6 +12,7 @@ import { ForbiddenError, NotFoundError, RateLimitedError, ValidationError } from
 import { nowUtc6 } from '../../lib/datetime';
 import { uuidv7, type Uuid } from '../../lib/uuid';
 import { PayloadManager } from '../services/payload-manager';
+import { QuotaService } from '../services/quota';
 import { SecretCipher } from '../services/secret-cipher';
 import { SigningService } from '../services/signing';
 
@@ -34,11 +36,13 @@ export class IngestWebhookUseCase {
   constructor(
     private readonly endpoints: EndpointRepository,
     private readonly tenants: TenantRepository,
+    private readonly plans: PlanRepository,
     private readonly subscriptions: SubscriptionRepository,
     private readonly events: WebhookEventRepository,
     private readonly signing: SigningService,
     private readonly cipher: SecretCipher,
     private readonly payloads: PayloadManager,
+    private readonly quota: QuotaService,
     private readonly idempotency: IdempotencyStore,
     private readonly rateLimiter: RateLimiter,
     private readonly queue: DeliveryQueue,
@@ -57,8 +61,11 @@ export class IngestWebhookUseCase {
       throw new ForbiddenError('Tenant is not active');
     }
 
-    // 1. Tenant-level rate limit (plan ceiling).
-    const tenantRps = tenant.quotaLimits?.rateLimitRps ?? 10;
+    const plan = tenant.planId ? await this.plans.findById(tenant.planId) : null;
+    const effectiveQuota = this.quota.resolveEffectiveQuotas(tenant, plan);
+
+    // 1. Tenant-level rate limit (tenant override -> plan ceiling).
+    const tenantRps = effectiveQuota.rateLimitRps;
     if (!(await this.rateLimiter.check(`tenant:${tenant.id}`, tenantRps, 1))) {
       throw new RateLimitedError();
     }
@@ -79,27 +86,32 @@ export class IngestWebhookUseCase {
       }
     }
 
-    // 3. Signature verification.
+    // 3. Monthly event quota guard (after idempotency so duplicates are not penalized).
+    await this.quota.assertWithinMonthlyEventQuota(tenant, plan);
+
+    // 4. Signature verification.
     const signatureStatus = await this.verifySignature(endpoint, input.headers, input.body);
 
-    // 4. Payload size & JSON structure guard.
-    if (input.body.length > endpoint.maxPayloadBytes) {
-      throw new ValidationError('Payload exceeds endpoint max_payload_bytes');
+    // 5. Payload size & JSON structure guard (endpoint + plan ceiling).
+    const maxPayloadBytes = Math.min(endpoint.maxPayloadBytes, effectiveQuota.maxPayloadBytes);
+    if (input.body.length > maxPayloadBytes) {
+      throw new ValidationError('Payload exceeds max_payload_bytes');
     }
     const contentType = this.headerString(input.headers, 'content-type') ?? 'application/octet-stream';
     if (this.isJsonContentType(contentType)) {
-      const jsonCheck = this.payloads.validateJson(input.body, endpoint.maxPayloadBytes);
+      const jsonCheck = this.payloads.validateJson(input.body, maxPayloadBytes);
       if (!jsonCheck.valid) {
         throw new ValidationError(jsonCheck.error ?? 'Malformed JSON payload');
       }
     }
 
-    // 5. Payload storage (inline vs MinIO).
+    // 6. Payload storage (inline vs MinIO).
     const prepared = await this.payloads.prepare(eventId, input.body, contentType);
 
     const createdAt = nowUtc6();
+    const subs = await this.subscriptions.listActiveByEndpoint(endpoint.id);
 
-    // 6. Persist the event.
+    // 7. Persist the event.
     await this.events.create({
       id: eventId,
       tenantId: tenant.id,
@@ -117,12 +129,11 @@ export class IngestWebhookUseCase {
       payloadContentType: contentType,
       signatureStatus,
       verificationError: signatureStatus === 'failed' ? 'Signature verification failed' : null,
-      status: 'received',
+      status: subs.length > 0 ? 'queued' : 'received',
       createdAt,
     });
 
-    // 7. Enqueue one delivery job per active subscription (attempt #1).
-    const subs = await this.subscriptions.listActiveByEndpoint(endpoint.id);
+    // 8. Enqueue one delivery job per active subscription (attempt #1).
     let queuedDeliveries = 0;
     for (const sub of subs) {
       await this.queue.enqueue({

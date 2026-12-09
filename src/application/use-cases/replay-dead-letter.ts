@@ -28,6 +28,7 @@ export class ReplayDeadLetterUseCase {
     const attemptCreatedAt = nowUtc6();
 
     await this.deadLetters.markReplayed(dlq.id, dlq.createdAt, nowUtc6(), attemptId);
+    await this.events.updateStatus(event.id, event.createdAt, 'replayed');
 
     await this.queue.enqueue({
       eventId: dlq.eventId,

@@ -21,10 +21,12 @@ import { SigningService } from './application/services/signing';
 import { RuleEvaluator } from './application/services/rule-evaluator';
 import { ConfigResolution } from './application/services/config-resolution';
 import { PayloadManager } from './application/services/payload-manager';
+import { QuotaService } from './application/services/quota';
 import { ApiKeyAuthService } from './application/services/api-key-auth';
 import { IngestWebhookUseCase } from './application/use-cases/ingest-webhook';
 import { ProcessDeliveryUseCase } from './application/use-cases/process-delivery';
 import { ReplayDeadLetterUseCase } from './application/use-cases/replay-dead-letter';
+import { DiscardDeadLetterUseCase } from './application/use-cases/discard-dead-letter';
 import type { ComputeAdapter } from './domain/ports/compute';
 import type { Clock, Logger } from './domain/ports/infrastructure';
 
@@ -69,11 +71,13 @@ export type AppContext = {
   };
   services: {
     apiKeyAuth: ApiKeyAuthService;
+    quota: QuotaService;
   };
   useCases: {
     ingest: IngestWebhookUseCase;
     processDelivery: ProcessDeliveryUseCase;
     replayDeadLetter: ReplayDeadLetterUseCase;
+    discardDeadLetter: DiscardDeadLetterUseCase;
   };
   close(): Promise<void>;
 };
@@ -107,16 +111,19 @@ export async function bootstrap(): Promise<AppContext> {
   const ruleEvaluator = new RuleEvaluator(compute);
   const resolution = new ConfigResolution();
   const payloadManager = new PayloadManager(storage, compute, config.payload.inlineThresholdBytes, 'events');
+  const quota = new QuotaService(endpoints, destinations, events);
   const apiKeyAuth = new ApiKeyAuthService(apiKeys, tenants, compute);
 
   const ingest = new IngestWebhookUseCase(
     endpoints,
     tenants,
+    plans,
     subscriptions,
     events,
     signing,
     cipher,
     payloadManager,
+    quota,
     idempotency,
     rateLimiter,
     queue,
@@ -143,6 +150,7 @@ export async function bootstrap(): Promise<AppContext> {
   );
 
   const replayDeadLetter = new ReplayDeadLetterUseCase(deadLetters, events, queue, logger);
+  const discardDeadLetter = new DiscardDeadLetterUseCase(deadLetters, logger);
 
   return {
     pool,
@@ -162,8 +170,8 @@ export async function bootstrap(): Promise<AppContext> {
       attempts,
       deadLetters,
     },
-    services: { apiKeyAuth },
-    useCases: { ingest, processDelivery, replayDeadLetter },
+    services: { apiKeyAuth, quota },
+    useCases: { ingest, processDelivery, replayDeadLetter, discardDeadLetter },
     async close() {
       await queue.close();
       await redis.quit();

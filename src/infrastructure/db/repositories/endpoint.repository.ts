@@ -58,4 +58,12 @@ export class MySqlEndpointRepository implements EndpointRepository {
     );
     return rows[0] ? map(rows[0]) : null;
   }
+
+  async countActiveByTenant(tenantId: number): Promise<number> {
+    const [rows] = await this.pool.execute<Array<RowDataPacket & { cnt: number }>>(
+      "SELECT COUNT(*) AS cnt FROM endpoints WHERE tenant_id = ? AND status != 'deleted'",
+      [tenantId],
+    );
+    return Number(rows[0]?.cnt ?? 0);
+  }
 }

@@ -102,4 +102,12 @@ export class MySqlWebhookEventRepository implements WebhookEventRepository {
       createdAt,
     ]);
   }
+
+  async countByTenantInRange(tenantId: number, startUtc6: string, endUtc6: string): Promise<number> {
+    const [rows] = await this.pool.execute<Array<RowDataPacket & { cnt: number }>>(
+      'SELECT COUNT(*) AS cnt FROM webhook_events WHERE tenant_id = ? AND created_at >= ? AND created_at < ?',
+      [tenantId, startUtc6, endUtc6],
+    );
+    return Number(rows[0]?.cnt ?? 0);
+  }
 }
