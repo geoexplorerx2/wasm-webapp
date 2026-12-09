@@ -14,7 +14,12 @@ export function buildOpenApiSpec(serverUrl = '/'): Record<string, unknown> {
     servers: [{ url: serverUrl }],
     tags: [
       { name: 'Webhooks', description: 'Inbound webhook ingestion endpoints' },
-      { name: 'Dead Letters', description: 'Dead-letter queue inspection and replay' },
+      { name: 'Endpoints', description: 'Inbound endpoint management' },
+      { name: 'Destinations', description: 'Outbound destination management' },
+      { name: 'Subscriptions', description: 'Endpoint-to-destination subscription routing' },
+      { name: 'Rules', description: 'Filter, validation, and transform rule ASTs' },
+      { name: 'Logs', description: 'Webhook events and delivery attempts inspection' },
+      { name: 'Dead Letters', description: 'Dead-letter queue inspection, replay, and discard' },
       { name: 'Compute', description: 'Server-side C++/WASM compute demo' },
       { name: 'Documentation', description: 'OpenAPI specification' },
     ],
@@ -188,6 +193,230 @@ export function buildOpenApiSpec(serverUrl = '/'): Record<string, unknown> {
           },
         },
       },
+      '/api/endpoints': {
+        get: {
+          tags: ['Endpoints'],
+          summary: 'List tenant endpoints',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          responses: { '200': { description: 'List of tenant endpoints.' } },
+        },
+        post: {
+          tags: ['Endpoints'],
+          summary: 'Create an endpoint (enforces max_endpoints & max_payload_bytes)',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          requestBody: {
+            required: true,
+            content: { 'application/json': { schema: { type: 'object', required: ['name'] } } },
+          },
+          responses: { '201': { description: 'Created endpoint.' } },
+        },
+      },
+      '/api/endpoints/{id}': {
+        get: {
+          tags: ['Endpoints'],
+          summary: 'Get a single endpoint',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { '200': { description: 'Endpoint details.' }, '404': { description: 'Not found.' } },
+        },
+        patch: {
+          tags: ['Endpoints'],
+          summary: 'Update an endpoint (enforces max_payload_bytes)',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { '200': { description: 'Updated endpoint.' }, '404': { description: 'Not found.' } },
+        },
+        delete: {
+          tags: ['Endpoints'],
+          summary: 'Soft-delete an endpoint',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { '200': { description: 'Deleted.' }, '404': { description: 'Not found.' } },
+        },
+      },
+      '/api/destinations': {
+        get: {
+          tags: ['Destinations'],
+          summary: 'List tenant destinations',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          responses: { '200': { description: 'List of tenant destinations.' } },
+        },
+        post: {
+          tags: ['Destinations'],
+          summary: 'Create a destination (enforces max_destinations, max_payload_bytes, SSRF check)',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          requestBody: {
+            required: true,
+            content: { 'application/json': { schema: { type: 'object', required: ['name', 'url'] } } },
+          },
+          responses: { '201': { description: 'Created destination.' } },
+        },
+      },
+      '/api/destinations/{id}': {
+        get: {
+          tags: ['Destinations'],
+          summary: 'Get a single destination',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { '200': { description: 'Destination details.' }, '404': { description: 'Not found.' } },
+        },
+        patch: {
+          tags: ['Destinations'],
+          summary: 'Update a destination (enforces max_payload_bytes & SSRF check)',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { '200': { description: 'Updated destination.' }, '404': { description: 'Not found.' } },
+        },
+        delete: {
+          tags: ['Destinations'],
+          summary: 'Soft-delete a destination',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { '200': { description: 'Deleted.' }, '404': { description: 'Not found.' } },
+        },
+      },
+      '/api/subscriptions': {
+        get: {
+          tags: ['Subscriptions'],
+          summary: 'List tenant subscriptions',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          parameters: [
+            { name: 'endpointId', in: 'query', schema: { type: 'integer' } },
+            { name: 'destinationId', in: 'query', schema: { type: 'integer' } },
+          ],
+          responses: { '200': { description: 'List of subscriptions.' } },
+        },
+        post: {
+          tags: ['Subscriptions'],
+          summary: 'Create a subscription',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          responses: { '201': { description: 'Created subscription.' } },
+        },
+      },
+      '/api/subscriptions/{id}': {
+        get: {
+          tags: ['Subscriptions'],
+          summary: 'Get a single subscription',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { '200': { description: 'Subscription details.' }, '404': { description: 'Not found.' } },
+        },
+        patch: {
+          tags: ['Subscriptions'],
+          summary: 'Update a subscription',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { '200': { description: 'Updated subscription.' }, '404': { description: 'Not found.' } },
+        },
+        delete: {
+          tags: ['Subscriptions'],
+          summary: 'Delete a subscription',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { '200': { description: 'Deleted.' }, '404': { description: 'Not found.' } },
+        },
+      },
+      '/api/rules': {
+        get: {
+          tags: ['Rules'],
+          summary: 'List tenant rules',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          parameters: [{ name: 'kind', in: 'query', schema: { type: 'string', enum: ['filter', 'validation', 'transform'] } }],
+          responses: { '200': { description: 'List of rules.' } },
+        },
+        post: {
+          tags: ['Rules'],
+          summary: 'Create a rule',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          responses: { '201': { description: 'Created rule.' } },
+        },
+      },
+      '/api/rules/{id}': {
+        get: {
+          tags: ['Rules'],
+          summary: 'Get a single rule',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { '200': { description: 'Rule details.' }, '404': { description: 'Not found.' } },
+        },
+        patch: {
+          tags: ['Rules'],
+          summary: 'Update a rule',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { '200': { description: 'Updated rule.' }, '404': { description: 'Not found.' } },
+        },
+        delete: {
+          tags: ['Rules'],
+          summary: 'Delete a rule',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { '200': { description: 'Deleted.' }, '404': { description: 'Not found.' } },
+        },
+      },
+      '/api/events': {
+        get: {
+          tags: ['Logs'],
+          summary: 'List tenant webhook events',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          parameters: [
+            { name: 'endpointId', in: 'query', schema: { type: 'integer' } },
+            { name: 'status', in: 'query', schema: { type: 'string' } },
+            { name: 'limit', in: 'query', schema: { type: 'integer', default: 50 } },
+            { name: 'offset', in: 'query', schema: { type: 'integer', default: 0 } },
+          ],
+          responses: { '200': { description: 'Paginated webhook events.' } },
+        },
+      },
+      '/api/delivery-attempts': {
+        get: {
+          tags: ['Logs'],
+          summary: 'List tenant delivery attempts',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          parameters: [
+            { name: 'eventId', in: 'query', schema: { type: 'string' } },
+            { name: 'destinationId', in: 'query', schema: { type: 'integer' } },
+            { name: 'status', in: 'query', schema: { type: 'string' } },
+            { name: 'limit', in: 'query', schema: { type: 'integer', default: 50 } },
+            { name: 'offset', in: 'query', schema: { type: 'integer', default: 0 } },
+          ],
+          responses: { '200': { description: 'Paginated delivery attempts.' } },
+        },
+      },
+      '/api/dead-letters': {
+        get: {
+          tags: ['Dead Letters'],
+          summary: 'List tenant dead-letter events',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          parameters: [
+            { name: 'status', in: 'query', schema: { type: 'string', enum: ['pending', 'replayed', 'discarded'] } },
+            { name: 'destinationId', in: 'query', schema: { type: 'integer' } },
+            { name: 'limit', in: 'query', schema: { type: 'integer', default: 50 } },
+            { name: 'offset', in: 'query', schema: { type: 'integer', default: 0 } },
+          ],
+          responses: { '200': { description: 'Paginated dead-letter events.' } },
+        },
+      },
+      '/api/dead-letters/{id}/discard': {
+        post: {
+          tags: ['Dead Letters'],
+          summary: 'Discard a pending dead-lettered delivery',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', pattern: '^[0-9a-f]{32}$' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Dead-letter discarded.' },
+            '404': { description: 'Not found.' },
+            '409': { description: 'Already resolved.' },
+          },
+        },
+      },
       '/api/compute': {
         get: {
           tags: ['Compute'],
@@ -274,6 +503,10 @@ export function buildOpenApiSpec(serverUrl = '/'): Record<string, unknown> {
       },
     },
     components: {
+      securitySchemes: {
+        BearerAuth: { type: 'http', scheme: 'bearer' },
+        ApiKeyAuth: { type: 'apiKey', in: 'header', name: 'x-api-key' },
+      },
       schemas: {
         IngestResponse: {
           type: 'object',

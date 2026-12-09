@@ -26,4 +26,11 @@ export class ConfigResolution {
   resolveValidationRuleId(destination: Destination, subscription: Subscription | null): number | null {
     return subscription?.validationRuleId ?? destination.validationRuleId ?? null;
   }
+
+  resolveTransformRuleId(destination: Destination): number | null {
+    const meta = destination.metadata;
+    if (!meta || typeof meta !== 'object') return null;
+    const raw = (meta as Record<string, unknown>).transformRuleId;
+    return typeof raw === 'number' && Number.isInteger(raw) && raw > 0 ? raw : null;
+  }
 }

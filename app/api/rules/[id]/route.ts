@@ -9,6 +9,23 @@ import {
 
 const VALID_KINDS = new Set<RuleKind>(['filter', 'validation', 'transform']);
 
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+): Promise<Response> {
+  try {
+    const { app, auth } = await authenticateRequest(request, 'rules:read');
+    const id = parsePositiveIntId((await context.params).id, 'rule id');
+    const item = await app.repos.rules.findById(id);
+    if (!item || item.tenantId !== auth.tenantId) {
+      throw new NotFoundError('Rule not found');
+    }
+    return Response.json(item);
+  } catch (err) {
+    return handleApiError(err);
+  }
+}
+
 export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> },

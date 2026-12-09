@@ -10,6 +10,23 @@ import {
   serializeDestination,
 } from '../../../../src/presentation/api-helpers';
 
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+): Promise<Response> {
+  try {
+    const { app, auth } = await authenticateRequest(request, 'destinations:read');
+    const id = parsePositiveIntId((await context.params).id, 'destination id');
+    const item = await app.repos.destinations.findById(id);
+    if (!item || item.tenantId !== auth.tenantId || item.status === 'deleted') {
+      throw new NotFoundError('Destination not found');
+    }
+    return Response.json(serializeDestination(item));
+  } catch (err) {
+    return handleApiError(err);
+  }
+}
+
 export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> },
@@ -69,7 +86,15 @@ export async function PATCH(
     if (typeof body.timeoutMs === 'number' && body.timeoutMs > 0) patch.timeoutMs = Math.trunc(body.timeoutMs);
     if (body.rateLimit !== undefined) patch.rateLimit = mapRateLimit(body.rateLimit);
     if (typeof body.maxPayloadBytes === 'number' && body.maxPayloadBytes > 0) {
-      patch.maxPayloadBytes = Math.trunc(body.maxPayloadBytes);
+      const requestedMax = Math.trunc(body.maxPayloadBytes);
+      const tenant = await app.repos.tenants.findById(auth.tenantId);
+      if (!tenant) throw new NotFoundError('Tenant not found');
+      const plan = tenant.planId ? await app.repos.plans.findById(tenant.planId) : null;
+      const quota = app.services.quota.resolveEffectiveQuotas(tenant, plan);
+      if (requestedMax > quota.maxPayloadBytes) {
+        throw new ValidationError(`maxPayloadBytes exceeds plan limit (${quota.maxPayloadBytes})`);
+      }
+      patch.maxPayloadBytes = requestedMax;
     }
     if (body.status === 'active' || body.status === 'paused') patch.status = body.status;
     if (body.metadata !== undefined) patch.metadata = body.metadata;

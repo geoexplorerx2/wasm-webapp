@@ -8,6 +8,23 @@ import {
   parsePositiveIntId,
 } from '../../../../src/presentation/api-helpers';
 
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+): Promise<Response> {
+  try {
+    const { app, auth } = await authenticateRequest(request, 'subscriptions:read');
+    const id = parsePositiveIntId((await context.params).id, 'subscription id');
+    const item = await app.repos.subscriptions.findById(id);
+    if (!item || item.tenantId !== auth.tenantId) {
+      throw new NotFoundError('Subscription not found');
+    }
+    return Response.json(item);
+  } catch (err) {
+    return handleApiError(err);
+  }
+}
+
 export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> },
