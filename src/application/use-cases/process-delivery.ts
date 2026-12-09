@@ -1,0 +1,314 @@
+import { config } from '../../config';
+import type { DeliveryAttempt, Destination, ErrorClass, Subscription, WebhookEvent } from '../../domain/entities';
+import type { DeliveryJobData, DeliveryQueue, Logger, PayloadStorageRepository, RateLimiter } from '../../domain/ports/infrastructure';
+import type {
+  DeadLetterRepository,
+  DeliveryAttemptRepository,
+  DestinationRepository,
+  PlanRepository,
+  RuleRepository,
+  SubscriptionRepository,
+  TenantRepository,
+  WebhookEventRepository,
+} from '../../domain/ports/repositories';
+import { nowUtc6 } from '../../lib/datetime';
+import { uuidv7 } from '../../lib/uuid';
+import { ConfigResolution } from '../services/config-resolution';
+import { computeBackoff, isRetryable } from '../services/retry-policy';
+import { RuleEvaluator } from '../services/rule-evaluator';
+import { SecretCipher } from '../services/secret-cipher';
+import { SigningService } from '../services/signing';
+
+/** Outbound delivery: filter, rate-limit, sign, send, record, and schedule retries/DLQ. */
+export class ProcessDeliveryUseCase {
+  constructor(
+    private readonly destinations: DestinationRepository,
+    private readonly subscriptions: SubscriptionRepository,
+    private readonly tenants: TenantRepository,
+    private readonly plans: PlanRepository,
+    private readonly rules: RuleRepository,
+    private readonly events: WebhookEventRepository,
+    private readonly attempts: DeliveryAttemptRepository,
+    private readonly deadLetters: DeadLetterRepository,
+    private readonly payloads: PayloadStorageRepository,
+    private readonly signing: SigningService,
+    private readonly cipher: SecretCipher,
+    private readonly rulesEval: RuleEvaluator,
+    private readonly resolution: ConfigResolution,
+    private readonly rateLimiter: RateLimiter,
+    private readonly queue: DeliveryQueue,
+    private readonly logger: Logger,
+  ) {}
+
+  async execute(job: DeliveryJobData): Promise<void> {
+    const event = await this.events.findById(job.eventId, job.eventCreatedAt);
+    if (!event) {
+      this.logger.warn('event not found, skipping delivery', { eventId: job.eventId });
+      return;
+    }
+
+    const destination = await this.destinations.findById(job.destinationId);
+    if (!destination || destination.status !== 'active') {
+      this.logger.warn('destination missing/inactive, skipping', { destinationId: job.destinationId });
+      return;
+    }
+
+    const subscription = job.subscriptionId ? await this.subscriptions.findById(job.subscriptionId) : null;
+    const tenant = await this.tenants.findById(destination.tenantId);
+    const plan = tenant?.planId ? await this.plans.findById(tenant.planId) : null;
+
+    const body = await this.payloads.resolve({
+      driver: event.storageDriver,
+      inline: event.payload,
+      objectKey: event.objectKey,
+    });
+
+    const requestHeaders = this.buildHeaders(destination, body);
+    const attempt = this.buildAttempt(job, destination, requestHeaders, body);
+    await this.attempts.create(attempt);
+    await this.events.updateStatus(job.eventId, job.eventCreatedAt, 'delivering');
+
+    // Filter rule (WASM-compatible seam; currently TS reference evaluator).
+    const filterRuleId = this.resolution.resolveFilterRuleId(destination, subscription);
+    if (filterRuleId) {
+      const rule = await this.rules.findById(filterRuleId);
+      if (rule) {
+        const context = this.buildContext(event);
+        let passes = true;
+        try {
+          passes = this.rulesEval.evaluate(rule.expression, context);
+        } catch (err) {
+          this.logger.warn('filter rule evaluation failed, defaulting to pass', { ruleId: rule.id, err });
+        }
+        if (!passes) {
+          await this.attempts.updateOutcome(job.attemptId, job.attemptCreatedAt, {
+            status: 'skipped',
+            completedAt: nowUtc6(),
+          });
+          return;
+        }
+      }
+    }
+
+    // Destination rate limit (subscription -> destination -> plan ceiling).
+    const limit = this.resolution.resolveRateLimit(destination, subscription, plan);
+    if (!(await this.rateLimiter.check(`dest:${destination.id}`, limit.requestsPerSecond, 1))) {
+      await this.finishFailure(job, destination, subscription, 'rate_limited', 'Rate limited');
+      return;
+    }
+
+    const started = Date.now();
+    let statusCode: number | null = null;
+    let errorClass: ErrorClass | null = null;
+    let errorMessage: string | null = null;
+    let responseHeaders: unknown = null;
+    let responseBody: Buffer | null = null;
+
+    try {
+      const res = await this.fetchWithTimeout(
+        destination.url,
+        { method: destination.method, headers: requestHeaders, body },
+        destination.timeoutMs,
+      );
+      statusCode = res.status;
+      responseHeaders = Object.fromEntries(res.headers.entries());
+      const raw = Buffer.from(await res.arrayBuffer());
+      responseBody = raw.subarray(0, config.payload.snippetBytes);
+
+      if (statusCode >= 200 && statusCode < 300) {
+        errorClass = null;
+      } else if (statusCode === 429) {
+        errorClass = 'rate_limited';
+        errorMessage = `HTTP ${statusCode}`;
+      } else if (statusCode >= 500) {
+        errorClass = 'http_5xx';
+        errorMessage = `HTTP ${statusCode}`;
+      } else {
+        errorClass = 'http_4xx';
+        errorMessage = `HTTP ${statusCode}`;
+      }
+    } catch (err) {
+      errorClass = this.classifyTransportError(err);
+      errorMessage = err instanceof Error ? err.message : String(err);
+    }
+
+    const latencyMs = Date.now() - started;
+
+    if (errorClass === null) {
+      await this.attempts.updateOutcome(job.attemptId, job.attemptCreatedAt, {
+        status: 'success',
+        responseStatusCode: statusCode,
+        responseHeaders,
+        responseBody,
+        latencyMs,
+        errorClass: 'none',
+        completedAt: nowUtc6(),
+      });
+      await this.events.updateStatus(job.eventId, job.eventCreatedAt, 'delivered');
+      return;
+    }
+
+    await this.finishFailure(job, destination, subscription, errorClass, errorMessage, {
+      statusCode,
+      responseHeaders,
+      responseBody,
+      latencyMs,
+    });
+  }
+
+  private async finishFailure(
+    job: DeliveryJobData,
+    destination: Destination,
+    subscription: Subscription | null,
+    errorClass: ErrorClass,
+    errorMessage: string | null,
+    extra: { statusCode?: number | null; responseHeaders?: unknown; responseBody?: Buffer | null; latencyMs?: number } = {},
+  ): Promise<void> {
+    const policy = this.resolution.resolveRetryPolicy(destination, subscription);
+    const retryable = isRetryable(policy, errorClass);
+    const exhausted = job.attemptNumber >= policy.maxAttempts;
+
+    await this.attempts.updateOutcome(job.attemptId, job.attemptCreatedAt, {
+      status: retryable && !exhausted ? 'failed' : 'dead_letter',
+      responseStatusCode: extra.statusCode ?? null,
+      responseHeaders: extra.responseHeaders ?? null,
+      responseBody: extra.responseBody ?? null,
+      latencyMs: extra.latencyMs ?? null,
+      errorClass,
+      errorMessage,
+      retryable,
+      completedAt: nowUtc6(),
+    });
+
+    if (retryable && !exhausted) {
+      const delay = computeBackoff(policy, job.attemptNumber + 1);
+      await this.queue.enqueue(
+        {
+          eventId: job.eventId,
+          eventCreatedAt: job.eventCreatedAt,
+          endpointId: job.endpointId,
+          destinationId: job.destinationId,
+          subscriptionId: job.subscriptionId,
+          attemptId: uuidv7(),
+          attemptCreatedAt: nowUtc6(),
+          attemptNumber: job.attemptNumber + 1,
+          isReplay: false,
+          replayParentAttemptId: null,
+        },
+        delay,
+      );
+      return;
+    }
+
+    await this.deadLetters.create({
+      id: uuidv7(),
+      tenantId: destination.tenantId,
+      eventId: job.eventId,
+      endpointId: job.endpointId,
+      destinationId: job.destinationId,
+      subscriptionId: job.subscriptionId,
+      lastAttemptId: job.attemptId,
+      attemptsCount: job.attemptNumber,
+      errorClass,
+      errorMessage,
+      status: 'pending',
+      replayedAt: null,
+      replayAttemptId: null,
+      createdAt: nowUtc6(),
+    });
+    await this.events.updateStatus(job.eventId, job.eventCreatedAt, 'dead_letter');
+    this.logger.warn('delivery dead-lettered', {
+      eventId: job.eventId,
+      destinationId: job.destinationId,
+      errorClass,
+    });
+  }
+
+  private buildAttempt(
+    job: DeliveryJobData,
+    destination: Destination,
+    requestHeaders: Record<string, string>,
+    body: Buffer,
+  ): DeliveryAttempt {
+    return {
+      id: job.attemptId,
+      tenantId: destination.tenantId,
+      eventId: job.eventId,
+      endpointId: job.endpointId,
+      destinationId: job.destinationId,
+      subscriptionId: job.subscriptionId,
+      attemptNumber: job.attemptNumber,
+      status: 'in_flight',
+      scheduledFor: nowUtc6(),
+      requestUrl: destination.url,
+      requestHeaders,
+      requestBody: body.subarray(0, config.payload.snippetBytes),
+      responseStatusCode: null,
+      responseHeaders: null,
+      responseBody: null,
+      latencyMs: null,
+      errorClass: null,
+      errorMessage: null,
+      retryable: null,
+      nextRetryAt: null,
+      isReplay: job.isReplay,
+      replayParentAttemptId: job.replayParentAttemptId,
+      startedAt: nowUtc6(),
+      completedAt: null,
+      createdAt: job.attemptCreatedAt,
+    };
+  }
+
+  private buildHeaders(destination: Destination, body: Buffer): Record<string, string> {
+    const headers: Record<string, string> = { 'content-type': 'application/json' };
+    if (destination.customHeaders && typeof destination.customHeaders === 'object') {
+      for (const [k, v] of Object.entries(destination.customHeaders as Record<string, unknown>)) {
+        headers[k.toLowerCase()] = String(v);
+      }
+    }
+    if (
+      destination.signingAlgorithm !== 'none' &&
+      destination.signingSecretEnc &&
+      destination.signatureHeader
+    ) {
+      try {
+        const secret = this.cipher.decrypt(destination.signingSecretEnc);
+        const sig = this.signing.sign(destination.signingAlgorithm, secret, body);
+        headers[destination.signatureHeader.toLowerCase()] = sig.toString('hex');
+      } catch (err) {
+        this.logger.warn('outbound signing failed, sending unsigned', { destinationId: destination.id, err });
+      }
+    }
+    return headers;
+  }
+
+  private buildContext(event: WebhookEvent): Record<string, unknown> {
+    return {
+      type: event.type,
+      headers: event.headers ?? {},
+      metadata: event.metadata ?? {},
+      payloadSizeBytes: event.payloadSizeBytes,
+    };
+  }
+
+  private classifyTransportError(err: unknown): ErrorClass {
+    if (err instanceof Error) {
+      if (err.name === 'AbortError') return 'timeout';
+      const msg = err.message.toLowerCase();
+      if (msg.includes('certificate') || msg.includes('tls') || msg.includes('ssl')) return 'tls';
+      if (msg.includes('getaddrinfo') || msg.includes('enotfound')) return 'dns';
+      return 'network';
+    }
+    return 'internal';
+  }
+
+  private async fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...init, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}

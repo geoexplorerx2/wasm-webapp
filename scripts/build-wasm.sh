@@ -39,7 +39,15 @@ echo "built public/wasm/compute.js and public/wasm/compute.wasm"
 mkdir -p server-wasm
 
 "$EMSDK/upstream/bin/clang" --target=wasm32 -O3 -nostdlib \
-  -Wl,--no-entry -Wl,--export=add_scaled -Wl,--export=fibonacci \
+  -Wl,--no-entry \
+  -Wl,--export=add_scaled \
+  -Wl,--export=fibonacci \
+  -Wl,--export=sha256 \
+  -Wl,--export=hmac_sha256 \
+  -Wl,--export=const_time_equal \
+  -Wl,--export=io_buffer \
+  -Wl,--export=io_buffer_size \
+  -Wl,--export-memory \
   -o server-wasm/compute.wasm cpp/compute_raw.cpp
 
 echo "built server-wasm/compute.wasm"
