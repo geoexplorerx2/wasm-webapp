@@ -140,10 +140,11 @@ services:
       - data_net
 
   minio:
-    image: minio/minio:latest
+    image: ${MINIO_IMAGE:-pgsty/minio:latest}
     container_name: smart_platform_minio
     restart: unless-stopped
-    command: server /data --console-address ":9001"
+    entrypoint: ["/usr/bin/minio"]
+    command: ["server", "/data", "--console-address", ":9001"]
     environment:
       MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin}
@@ -166,7 +167,7 @@ services:
       - storage_net
 
   minio-init:
-    image: minio/mc:latest
+    image: ${MINIO_MC_IMAGE:-pgsty/mc:latest}
     container_name: smart_platform_minio_init
     restart: "no"
     depends_on:
@@ -181,7 +182,10 @@ services:
       - /bin/sh
       - -c
       - |
-        mc alias set local http://minio:9000 "$$MINIO_ACCESS_KEY" "$$MINIO_SECRET_KEY" &&
+        for i in 1 2 3 4 5; do
+          mc alias set local http://minio:9000 "$$MINIO_ACCESS_KEY" "$$MINIO_SECRET_KEY" && break
+          sleep 2
+        done
         mc mb --ignore-existing "local/$$MINIO_BUCKET" &&
         mc mb --ignore-existing "local/$$MINIO_BACKUP_BUCKET"
     cpus: "0.25"
@@ -202,10 +206,7 @@ volumes:
 networks:
   platform_net:
     driver: bridge
-    internal: true
   data_net:
     driver: bridge
-    internal: true
   storage_net:
     driver: bridge
-    internal: true

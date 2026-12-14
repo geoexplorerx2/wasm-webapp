@@ -41,9 +41,9 @@ MINIO_PASS="${MINIO_SECRET_KEY:-minioadmin}"
 MINIO_PORT_VAL="${MINIO_PORT:-9000}"
 
 DOWNLOAD_PATH="$TMP_DIR/artifact"
-docker run --rm --network host \
+docker run --rm --network host --entrypoint /bin/sh \
   -v "$TMP_DIR:/tmp/out" \
-  minio/mc:latest sh -c \
+  "${MINIO_MC_IMAGE:-pgsty/mc:latest}" -c \
   "mc alias set local http://127.0.0.1:${MINIO_PORT_VAL} '${MINIO_USER}' '${MINIO_PASS}' >/dev/null && \
    mc cp local/${BACKUP_BUCKET}/${OBJECT_KEY} /tmp/out/artifact"
 
