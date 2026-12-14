@@ -26,6 +26,7 @@ type Props = {
   onDisconnect: () => void;
   onSaveLocalization: () => void;
   onRefresh: () => void;
+  onSeedDemo?: () => void;
 };
 
 export function ConsoleHeader({
@@ -43,6 +44,7 @@ export function ConsoleHeader({
   onDisconnect,
   onSaveLocalization,
   onRefresh,
+  onSeedDemo,
 }: Props) {
   return (
     <header className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
@@ -55,14 +57,26 @@ export function ConsoleHeader({
             {t('platformSubtitle', locale)}
           </p>
         </div>
-        <a
-          href="/api/docs"
-          target="_blank"
-          rel="noreferrer"
-          className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
-        >
-          {t('swaggerLink', locale)}
-        </a>
+        <div className="flex flex-wrap gap-2">
+          {process.env.NODE_ENV !== 'production' && onSeedDemo && (
+            <button
+              type="button"
+              disabled={loading}
+              onClick={onSeedDemo}
+              className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {t('seedDemoBtn', locale)}
+            </button>
+          )}
+          <a
+            href="/api/docs"
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+          >
+            {t('swaggerLink', locale)}
+          </a>
+        </div>
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-12">

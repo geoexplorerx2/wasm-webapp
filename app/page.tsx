@@ -184,6 +184,27 @@ export default function Home() {
     setNoticeMsg(null);
   };
 
+  const handleSeedDemo = async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const res = await fetch('/api/dev/seed', { method: 'POST' });
+      const data = (await res.json()) as { apiKey?: string; error?: string; message?: string };
+      if (!res.ok || !data.apiKey) {
+        throw new ApiClientError(res.status, data.error ?? 'INTERNAL', data.message ?? '');
+      }
+      window.localStorage.setItem(STORAGE_KEY, data.apiKey);
+      setApiKeyDraft(data.apiKey);
+      setApiKeyOverride(data.apiKey);
+      setNoticeMsg(t('savedNotice', locale));
+    } catch (err) {
+      handleErr(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const runAction = async (fn: () => Promise<void>, noticeKey = 'savedNotice') => {
     setLoading(true);
     setErrorMsg(null);
@@ -230,6 +251,7 @@ export default function Home() {
             })
           }
           onRefresh={() => void loadAll()}
+          onSeedDemo={() => void handleSeedDemo()}
         />
 
         {errorMsg && (
