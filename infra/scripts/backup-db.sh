@@ -37,9 +37,9 @@ MINIO_PORT_VAL="${MINIO_PORT:-9000}"
 upload_to_minio() {
   local local_file="$1"
   local remote_key="$2"
-  docker run --rm --network host \
+  docker run --rm --network host --entrypoint /bin/sh \
     -v "$local_file:/tmp/upload.bin:ro" \
-    minio/mc:latest sh -c \
+    "${MINIO_MC_IMAGE:-pgsty/mc:latest}" -c \
     "mc alias set local http://127.0.0.1:${MINIO_PORT_VAL} '${MINIO_USER}' '${MINIO_PASS}' >/dev/null && \
      mc mb --ignore-existing local/${BACKUP_BUCKET} >/dev/null && \
      mc cp /tmp/upload.bin local/${BACKUP_BUCKET}/${remote_key}"
