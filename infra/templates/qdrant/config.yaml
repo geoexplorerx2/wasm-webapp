@@ -1,0 +1,20 @@
+# smart_platform — Qdrant baseline config (WSL2 / local vector DB template)
+storage:
+  storage_path: /qdrant/storage
+  snapshots_path: /qdrant/snapshots
+  on_disk_payload: true
+
+  hnsw_index:
+    m: 16
+    ef_construct: 100
+    full_scan_threshold_kb: 10000
+    max_indexing_threads: 2
+    on_disk: false
+
+service:
+  host: 0.0.0.0
+  http_port: 6333
+  grpc_port: 6334
+  enable_tls: false
+
+telemetry_disabled: true
