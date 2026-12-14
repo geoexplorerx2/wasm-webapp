@@ -98,6 +98,7 @@ export const DICTIONARIES: Record<SupportedLocale, LocaleDictionary> = {
       replayedNotice: 'Dead-letter replay queued.',
       discardedNotice: 'Dead-letter discarded.',
       swaggerLink: 'OpenAPI Docs',
+      seedDemoBtn: 'Seed Demo Tenant',
     },
     errors: {
       NOT_FOUND: 'Resource not found',
@@ -213,6 +214,7 @@ export const DICTIONARIES: Record<SupportedLocale, LocaleDictionary> = {
       replayedNotice: 'بازپخش در صف قرار گرفت.',
       discardedNotice: 'مورد خطا نادیده گرفته شد.',
       swaggerLink: 'مستندات OpenAPI',
+      seedDemoBtn: 'ایجاد مستأجر آزمایشی',
     },
     errors: {
       NOT_FOUND: 'منبع مورد نظر یافت نشد',
@@ -328,6 +330,7 @@ export const DICTIONARIES: Record<SupportedLocale, LocaleDictionary> = {
       replayedNotice: 'Yeniden gönderim kuyruğa eklendi.',
       discardedNotice: 'Ölü mektup yoksayıldı.',
       swaggerLink: 'OpenAPI Belgeleri',
+      seedDemoBtn: 'Demo Kiracı Oluştur',
     },
     errors: {
       NOT_FOUND: 'Kaynak bulunamadı',

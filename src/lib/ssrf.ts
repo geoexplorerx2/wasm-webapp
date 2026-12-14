@@ -91,6 +91,15 @@ export async function assertSafeDestinationUrl(rawUrl: string): Promise<void> {
     throw new Error('Destination URL missing hostname');
   }
 
+  // In non-production, allow local delivery strictly to the dev echo sink.
+  if (
+    process.env.NODE_ENV !== 'production' &&
+    parsed.pathname === '/api/dev/echo' &&
+    (hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '::1')
+  ) {
+    return;
+  }
+
   if (
     BLOCKED_HOSTNAMES.has(hostname) ||
     hostname.endsWith('.localhost') ||
