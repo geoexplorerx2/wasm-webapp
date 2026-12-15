@@ -1,4 +1,4 @@
-import type { RowDataPacket } from 'mysql2/promise';
+import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import type { ApiKey } from '../../../domain/entities';
 import type { ApiKeyRepository } from '../../../domain/ports/repositories';
 import type { DbPool } from '../connection';
@@ -44,6 +44,25 @@ export class MySqlApiKeyRepository implements ApiKeyRepository {
       [prefix],
     );
     return rows[0] ? map(rows[0]) : null;
+  }
+
+  async create(data: Omit<ApiKey, 'id' | 'lastUsedAt' | 'revokedAt' | 'createdAt' | 'updatedAt'>): Promise<ApiKey> {
+    const [res] = await this.pool.execute<ResultSetHeader>(
+      `INSERT INTO api_keys (tenant_id, name, key_prefix, key_hash, scopes, status, expires_at)
+       VALUES (?,?,?,?,?,?,?)`,
+      [
+        data.tenantId,
+        data.name,
+        data.keyPrefix,
+        data.keyHash,
+        JSON.stringify(data.scopes),
+        data.status,
+        data.expiresAt,
+      ],
+    );
+    const [rows] = await this.pool.execute<ApiKeyRow[]>('SELECT * FROM api_keys WHERE id = ?', [res.insertId]);
+    if (!rows[0]) throw new Error('Failed to load created api_key');
+    return map(rows[0]);
   }
 
   async touchLastUsed(id: number): Promise<void> {

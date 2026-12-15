@@ -78,6 +78,13 @@ else
   echo "  -> skipping 003_partitioned_logs.sql (already applied)"
 fi
 
+if ! has_table "users"; then
+  echo "  -> applying 004_users_and_paid_plans.sql"
+  mysql_exec < db/migrations/004_users_and_paid_plans.sql
+else
+  echo "  -> skipping 004_users_and_paid_plans.sql (already applied)"
+fi
+
 echo "  -> applying db/maintenance/partition_maintenance.sql"
 mysql_exec < db/maintenance/partition_maintenance.sql
 

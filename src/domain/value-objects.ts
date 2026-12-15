@@ -28,6 +28,16 @@ export type QuotaLimits = {
   rateLimitRps: number;
 };
 
+export type DbEngine = 'mysql' | 'postgres' | 'redis' | 'qdrant';
+
+export type DbaasLimits = {
+  maxDbInstances: number;
+  maxDbStorageGb: number;
+  maxDbMemoryMb: number;
+  allowedDbEngines: DbEngine[];
+  backupRetentionDays: number;
+};
+
 export type RegionalPrice = {
   currency: string;
   amountCents: number;
@@ -56,4 +66,12 @@ export const DEFAULT_QUOTA_LIMITS: QuotaLimits = {
   maxPayloadBytes: 262_144,
   retentionDays: 90,
   rateLimitRps: 10,
+};
+
+export const DEFAULT_DBAAS_LIMITS: DbaasLimits = {
+  maxDbInstances: 1,
+  maxDbStorageGb: 2,
+  maxDbMemoryMb: 256,
+  allowedDbEngines: ['postgres', 'redis'],
+  backupRetentionDays: 0,
 };

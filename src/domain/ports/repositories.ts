@@ -12,6 +12,9 @@ import type {
   RuleKind,
   Subscription,
   Tenant,
+  TenantSubscription,
+  User,
+  UserSession,
   Uuid,
   WebhookEvent,
 } from '../entities';
@@ -32,13 +35,32 @@ export interface PlanRepository {
 export interface TenantRepository {
   findById(id: number): Promise<Tenant | null>;
   findByUlid(ulid: string): Promise<Tenant | null>;
+  create(data: Omit<Tenant, 'id' | 'deletedAt' | 'createdAt' | 'updatedAt'>): Promise<Tenant>;
   updatePlan(tenantId: number, planId: number): Promise<Tenant | null>;
   updateLocalization(tenantId: number, patch: { locale?: string; timezone?: string }): Promise<Tenant | null>;
 }
 
 export interface ApiKeyRepository {
   findByPrefix(prefix: string): Promise<ApiKey | null>;
+  create(data: Omit<ApiKey, 'id' | 'lastUsedAt' | 'revokedAt' | 'createdAt' | 'updatedAt'>): Promise<ApiKey>;
   touchLastUsed(id: number): Promise<void>;
+}
+
+export interface UserRepository {
+  findById(id: number): Promise<User | null>;
+  findByEmail(email: string): Promise<User | null>;
+  create(data: Omit<User, 'id' | 'createdAt' | 'updatedAt'>): Promise<User>;
+}
+
+export interface UserSessionRepository {
+  create(data: Omit<UserSession, 'id' | 'createdAt'>): Promise<UserSession>;
+  findByTokenHash(tokenHash: Buffer): Promise<UserSession | null>;
+  deleteByTokenHash(tokenHash: Buffer): Promise<void>;
+}
+
+export interface TenantSubscriptionRepository {
+  findByTenantId(tenantId: number): Promise<TenantSubscription | null>;
+  upsert(data: Omit<TenantSubscription, 'id' | 'createdAt' | 'updatedAt'>): Promise<TenantSubscription>;
 }
 
 export interface EndpointRepository {

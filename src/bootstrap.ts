@@ -10,6 +10,9 @@ import { MySqlRuleRepository } from './infrastructure/db/repositories/rule.repos
 import { MySqlWebhookEventRepository } from './infrastructure/db/repositories/webhook-event.repository';
 import { MySqlDeliveryAttemptRepository } from './infrastructure/db/repositories/delivery-attempt.repository';
 import { MySqlDeadLetterRepository } from './infrastructure/db/repositories/dead-letter.repository';
+import { MySqlUserRepository } from './infrastructure/db/repositories/user.repository';
+import { MySqlUserSessionRepository } from './infrastructure/db/repositories/user-session.repository';
+import { MySqlTenantSubscriptionRepository } from './infrastructure/db/repositories/tenant-subscription.repository';
 import { createRedis, bullMqConnection, type RedisClient } from './infrastructure/redis/client';
 import { RedisIdempotencyStore } from './infrastructure/redis/idempotency-store';
 import { RedisRateLimiter } from './infrastructure/redis/rate-limiter';
@@ -24,6 +27,8 @@ import { PayloadManager } from './application/services/payload-manager';
 import { QuotaService } from './application/services/quota';
 import { RegionalPricingService } from './application/services/regional-pricing';
 import { ApiKeyAuthService } from './application/services/api-key-auth';
+import { SessionAuthService } from './application/services/session-auth';
+import { SimulatedRegionalBillingGateway } from './application/services/billing-gateway';
 import { IngestWebhookUseCase } from './application/use-cases/ingest-webhook';
 import { ProcessDeliveryUseCase } from './application/use-cases/process-delivery';
 import { ReplayDeadLetterUseCase } from './application/use-cases/replay-dead-letter';
@@ -69,9 +74,14 @@ export type AppContext = {
     events: MySqlWebhookEventRepository;
     attempts: MySqlDeliveryAttemptRepository;
     deadLetters: MySqlDeadLetterRepository;
+    users: MySqlUserRepository;
+    userSessions: MySqlUserSessionRepository;
+    tenantSubscriptions: MySqlTenantSubscriptionRepository;
   };
   services: {
     apiKeyAuth: ApiKeyAuthService;
+    sessionAuth: SessionAuthService;
+    billing: SimulatedRegionalBillingGateway;
     quota: QuotaService;
     pricing: RegionalPricingService;
     cipher: SecretCipher;
@@ -105,6 +115,9 @@ export async function bootstrap(): Promise<AppContext> {
   const events = new MySqlWebhookEventRepository(pool);
   const attempts = new MySqlDeliveryAttemptRepository(pool);
   const deadLetters = new MySqlDeadLetterRepository(pool);
+  const users = new MySqlUserRepository(pool);
+  const userSessions = new MySqlUserSessionRepository(pool);
+  const tenantSubscriptions = new MySqlTenantSubscriptionRepository(pool);
 
   const idempotency = new RedisIdempotencyStore(redis);
   const rateLimiter = new RedisRateLimiter(redis);
@@ -117,6 +130,8 @@ export async function bootstrap(): Promise<AppContext> {
   const quota = new QuotaService(endpoints, destinations, events);
   const pricing = new RegionalPricingService();
   const apiKeyAuth = new ApiKeyAuthService(apiKeys, tenants, compute);
+  const sessionAuth = new SessionAuthService(users, userSessions, tenants, compute);
+  const billing = new SimulatedRegionalBillingGateway();
 
   const ingest = new IngestWebhookUseCase(
     endpoints,
@@ -173,8 +188,11 @@ export async function bootstrap(): Promise<AppContext> {
       events,
       attempts,
       deadLetters,
+      users,
+      userSessions,
+      tenantSubscriptions,
     },
-    services: { apiKeyAuth, quota, pricing, cipher },
+    services: { apiKeyAuth, sessionAuth, billing, quota, pricing, cipher },
     useCases: { ingest, processDelivery, replayDeadLetter, discardDeadLetter },
     async close() {
       await queue.close();

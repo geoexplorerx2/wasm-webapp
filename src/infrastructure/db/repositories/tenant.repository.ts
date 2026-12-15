@@ -52,6 +52,27 @@ export class MySqlTenantRepository implements TenantRepository {
     return rows[0] ? map(rows[0]) : null;
   }
 
+  async create(data: Omit<Tenant, 'id' | 'deletedAt' | 'createdAt' | 'updatedAt'>): Promise<Tenant> {
+    const [res] = await this.pool.execute<ResultSetHeader>(
+      `INSERT INTO tenants (ulid, name, slug, plan_id, status, locale, timezone, quota_limits, metadata)
+       VALUES (?,?,?,?,?,?,?,?,?)`,
+      [
+        data.ulid,
+        data.name,
+        data.slug,
+        data.planId,
+        data.status,
+        data.locale,
+        data.timezone,
+        data.quotaLimits ? JSON.stringify(data.quotaLimits) : null,
+        data.metadata ? JSON.stringify(data.metadata) : null,
+      ],
+    );
+    const created = await this.findById(res.insertId);
+    if (!created) throw new Error('Failed to load created tenant');
+    return created;
+  }
+
   async updatePlan(tenantId: number, planId: number): Promise<Tenant | null> {
     const [res] = await this.pool.execute<ResultSetHeader>(
       'UPDATE tenants SET plan_id = ? WHERE id = ?',

@@ -3,7 +3,7 @@ import type { Plan } from '../../../domain/entities';
 import type { PlanRepository } from '../../../domain/ports/repositories';
 import type { DbPool } from '../connection';
 import { mapPrice, mapQuotaLimits } from '../json-mappers';
-import type { Price, QuotaLimits } from '../../../domain/value-objects';
+import { DEFAULT_DBAAS_LIMITS, type DbEngine, type Price, type QuotaLimits } from '../../../domain/value-objects';
 
 type PlanRow = RowDataPacket & {
   id: number;
@@ -12,10 +12,28 @@ type PlanRow = RowDataPacket & {
   description: string | null;
   quota_limits: QuotaLimits;
   price: Price | null;
+  max_db_instances?: number;
+  max_db_storage_gb?: number;
+  max_db_memory_mb?: number;
+  allowed_db_engines?: DbEngine[] | string;
+  backup_retention_days?: number;
   is_active: number;
   created_at: string;
   updated_at: string;
 };
+
+function parseEngines(raw: unknown): DbEngine[] {
+  if (Array.isArray(raw)) return raw as DbEngine[];
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) return parsed as DbEngine[];
+    } catch {
+      // fall through
+    }
+  }
+  return [...DEFAULT_DBAAS_LIMITS.allowedDbEngines];
+}
 
 function map(row: PlanRow): Plan {
   return {
@@ -24,6 +42,13 @@ function map(row: PlanRow): Plan {
     name: row.name,
     description: row.description,
     quotaLimits: mapQuotaLimits(row.quota_limits),
+    dbaasLimits: {
+      maxDbInstances: row.max_db_instances ?? DEFAULT_DBAAS_LIMITS.maxDbInstances,
+      maxDbStorageGb: row.max_db_storage_gb ?? DEFAULT_DBAAS_LIMITS.maxDbStorageGb,
+      maxDbMemoryMb: row.max_db_memory_mb ?? DEFAULT_DBAAS_LIMITS.maxDbMemoryMb,
+      allowedDbEngines: parseEngines(row.allowed_db_engines),
+      backupRetentionDays: row.backup_retention_days ?? DEFAULT_DBAAS_LIMITS.backupRetentionDays,
+    },
     price: mapPrice(row.price),
     isActive: row.is_active === 1,
     createdAt: row.created_at,
