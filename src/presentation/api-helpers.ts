@@ -7,7 +7,7 @@ import {
   type ResolvedLocalization,
 } from '../application/services/localization';
 import { getApp, type AppContext } from '../bootstrap';
-import type { DeadLetterEvent, DeliveryAttempt, Destination, Endpoint, WebhookEvent } from '../domain/entities';
+import type { DeadLetterEvent, DeliveryAttempt, Destination, Endpoint, UserRole, WebhookEvent } from '../domain/entities';
 import { AppError, ConflictError, ValidationError } from '../lib/errors';
 
 export type LocalizationContext = {
@@ -15,13 +15,51 @@ export type LocalizationContext = {
   timezone?: string | null;
 };
 
+export type RequestAuth = {
+  tenantId: number;
+  locale: string;
+  timezone: string;
+  authMode: 'api_key' | 'session';
+  apiKeyId?: number;
+  scopes?: string[];
+  userId?: number;
+  email?: string;
+  fullName?: string;
+  role?: UserRole;
+};
+
 export async function authenticateRequest(
   request: Request,
   requiredScope: string,
-): Promise<{ app: AppContext; auth: AuthenticatedKey; loc: ResolvedLocalization }> {
+): Promise<{ app: AppContext; auth: RequestAuth; loc: ResolvedLocalization }> {
   const app = await getApp();
   const token = extractApiKeyToken(request.headers);
-  const auth = await app.services.apiKeyAuth.authenticate(token, requiredScope);
+
+  let auth: RequestAuth;
+  if (token) {
+    const keyAuth: AuthenticatedKey = await app.services.apiKeyAuth.authenticate(token, requiredScope);
+    auth = {
+      tenantId: keyAuth.tenantId,
+      locale: keyAuth.locale,
+      timezone: keyAuth.timezone,
+      authMode: 'api_key',
+      apiKeyId: keyAuth.apiKeyId,
+      scopes: keyAuth.scopes,
+    };
+  } else {
+    const session = await app.services.sessionAuth.authenticateCookie(request.headers);
+    auth = {
+      tenantId: session.tenantId,
+      locale: session.locale,
+      timezone: session.timezone,
+      authMode: 'session',
+      userId: session.userId,
+      email: session.email,
+      fullName: session.fullName,
+      role: session.role,
+    };
+  }
+
   const loc = resolveRequestLocalization(request, { locale: auth.locale, timezone: auth.timezone });
   return { app, auth, loc };
 }

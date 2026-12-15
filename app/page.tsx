@@ -10,7 +10,8 @@ import {
   t,
   type SupportedLocale,
 } from '../i18n';
-import { ConsoleHeader } from './_components/ConsoleHeader';
+import { AuthPanel } from './_components/AuthPanel';
+import { ConsoleHeader, type SessionUserView } from './_components/ConsoleHeader';
 import {
   LogsAndDlqPanel,
   type AttemptLogItem,
@@ -55,12 +56,15 @@ export default function Home() {
   const [locale, setLocale] = useState<SupportedLocale>(DEFAULT_LOCALE);
   const [timezone, setTimezone] = useState<string>(DEFAULT_TIMEZONE);
   const [region, setRegion] = useState<string>('US');
+  const [authMode, setAuthMode] = useState<'session' | 'api_key'>('session');
+  const [sessionUser, setSessionUser] = useState<SessionUserView | null>(null);
   const [apiKeyDraft, setApiKeyDraft] = useState<string | null>(null);
   const [apiKeyOverride, setApiKeyOverride] = useState<string | null>(null);
   const [tab, setTab] = useState<TabKey>('overview');
 
   const apiKey = apiKeyOverride ?? storedKey;
   const apiKeyInput = apiKeyDraft ?? apiKey;
+  const isAuthenticated = authMode === 'session' ? Boolean(sessionUser) : Boolean(apiKey);
 
   const [loading, setLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -106,10 +110,13 @@ export default function Home() {
     [],
   );
 
+  const effectiveKey = authMode === 'api_key' ? apiKey : '';
+
   const loadAll = useCallback(
     async (keyOverride?: string, locOverride?: SupportedLocale, tzOverride?: string, regOverride?: string) => {
-      const k = keyOverride ?? apiKey;
-      if (!k) return;
+      const k = keyOverride ?? effectiveKey;
+      if (authMode === 'api_key' && !k) return;
+      if (authMode === 'session' && !sessionUser) return;
       setLoading(true);
       setErrorMsg(null);
       try {
@@ -129,13 +136,37 @@ export default function Home() {
         setLoading(false);
       }
     },
-    [apiKey, locale, timezone, region, fetchAllData, handleErr],
+    [authMode, effectiveKey, sessionUser, locale, timezone, region, fetchAllData, handleErr],
   );
 
+  // Check active session cookie on mount.
   useEffect(() => {
-    if (!apiKey) return;
     let cancelled = false;
-    fetchAllData(apiKey, locale, timezone, region)
+    fetch('/api/auth/me')
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as {
+          user: SessionUserView;
+          tenant?: { locale: string; timezone: string } | null;
+        };
+      })
+      .then((data) => {
+        if (cancelled || !data?.user) return;
+        setSessionUser(data.user);
+        setAuthMode('session');
+        if (data.tenant?.locale) setLocale(resolveSupportedLocale(data.tenant.locale));
+        if (data.tenant?.timezone) setTimezone(data.tenant.timezone);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let cancelled = false;
+    fetchAllData(effectiveKey, locale, timezone, region)
       .then((res) => {
         if (cancelled) return;
         setErrorMsg(null);
@@ -155,22 +186,9 @@ export default function Home() {
     return () => {
       cancelled = true;
     };
-  }, [apiKey, locale, timezone, region, fetchAllData, handleErr]);
+  }, [isAuthenticated, effectiveKey, locale, timezone, region, fetchAllData, handleErr]);
 
-  const handleConnect = () => {
-    const trimmed = apiKeyInput.trim();
-    if (!trimmed) return;
-    window.localStorage.setItem(STORAGE_KEY, trimmed);
-    setNoticeMsg(null);
-    setErrorMsg(null);
-    setApiKeyDraft(trimmed);
-    setApiKeyOverride(trimmed);
-  };
-
-  const handleDisconnect = () => {
-    window.localStorage.removeItem(STORAGE_KEY);
-    setApiKeyOverride('');
-    setApiKeyDraft('');
+  const clearData = () => {
     setTenantPlan(null);
     setPlans([]);
     setEndpoints([]);
@@ -180,8 +198,98 @@ export default function Home() {
     setEvents([]);
     setAttempts([]);
     setDeadLetters([]);
+  };
+
+  const handleConnect = () => {
+    const trimmed = apiKeyInput.trim();
+    if (!trimmed) return;
+    window.localStorage.setItem(STORAGE_KEY, trimmed);
+    setNoticeMsg(null);
+    setErrorMsg(null);
+    setAuthMode('api_key');
+    setApiKeyDraft(trimmed);
+    setApiKeyOverride(trimmed);
+  };
+
+  const handleDisconnect = () => {
+    window.localStorage.removeItem(STORAGE_KEY);
+    setApiKeyOverride('');
+    setApiKeyDraft('');
+    clearData();
     setErrorMsg(null);
     setNoticeMsg(null);
+  };
+
+  const handleLogin = async (input: { email: string; password: string }) => {
+    setLoading(true);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const data = await apiRequest<{
+        user: SessionUserView;
+        tenant: { locale: string; timezone: string };
+      }>('/api/auth/login', {
+        apiKey: '',
+        locale,
+        timezone,
+        method: 'POST',
+        body: input,
+      });
+      setSessionUser(data.user);
+      setAuthMode('session');
+      setLocale(resolveSupportedLocale(data.tenant.locale));
+      setTimezone(data.tenant.timezone);
+    } catch (err) {
+      handleErr(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRegister = async (input: {
+    email: string;
+    password: string;
+    fullName: string;
+    tenantName: string;
+  }) => {
+    setLoading(true);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const data = await apiRequest<{
+        user: SessionUserView;
+        tenant: { locale: string; timezone: string };
+        initialApiKey: string;
+      }>('/api/auth/register', {
+        apiKey: '',
+        locale,
+        timezone,
+        method: 'POST',
+        body: { ...input, locale, timezone, region },
+      });
+      setSessionUser(data.user);
+      setAuthMode('session');
+      window.localStorage.setItem(STORAGE_KEY, data.initialApiKey);
+      setApiKeyDraft(data.initialApiKey);
+      setApiKeyOverride(data.initialApiKey);
+      setNoticeMsg(`${t('initialApiKeyNotice', locale)} ${data.initialApiKey}`);
+    } catch (err) {
+      handleErr(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    setLoading(true);
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      setSessionUser(null);
+      clearData();
+      setNoticeMsg(null);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleSeedDemo = async () => {
@@ -195,6 +303,7 @@ export default function Home() {
         throw new ApiClientError(res.status, data.error ?? 'INTERNAL', data.message ?? '');
       }
       window.localStorage.setItem(STORAGE_KEY, data.apiKey);
+      setAuthMode('api_key');
       setApiKeyDraft(data.apiKey);
       setApiKeyOverride(data.apiKey);
       setNoticeMsg(t('savedNotice', locale));
@@ -220,7 +329,7 @@ export default function Home() {
     }
   };
 
-  const opts = { apiKey, locale, timezone };
+  const opts = { apiKey: effectiveKey, locale, timezone };
 
   return (
     <div
@@ -233,14 +342,21 @@ export default function Home() {
           timezone={timezone}
           region={region}
           apiKeyInput={apiKeyInput}
-          connected={Boolean(apiKey)}
+          authMode={authMode}
+          sessionUser={sessionUser}
+          connected={isAuthenticated}
           loading={loading}
           onLocaleChange={(next) => setLocale(resolveSupportedLocale(next))}
           onTimezoneChange={setTimezone}
           onRegionChange={setRegion}
           onApiKeyInputChange={setApiKeyDraft}
+          onAuthModeChange={(mode) => {
+            setAuthMode(mode);
+            setErrorMsg(null);
+          }}
           onConnect={handleConnect}
           onDisconnect={handleDisconnect}
+          onLogout={() => void handleLogout()}
           onSaveLocalization={() =>
             void runAction(async () => {
               await apiRequest('/api/tenant/localization', {
@@ -266,10 +382,19 @@ export default function Home() {
           </div>
         )}
 
-        {!apiKey ? (
-          <div className="rounded-xl border border-zinc-200 bg-white p-8 text-center text-sm text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
-            {t('authRequiredHint', locale)}
-          </div>
+        {!isAuthenticated ? (
+          authMode === 'session' ? (
+            <AuthPanel
+              locale={locale}
+              loading={loading}
+              onLogin={handleLogin}
+              onRegister={handleRegister}
+            />
+          ) : (
+            <div className="rounded-xl border border-zinc-200 bg-white p-8 text-center text-sm text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+              {t('authRequiredHint', locale)}
+            </div>
+          )
         ) : (
           <>
             <nav className="flex flex-wrap gap-2">
@@ -300,7 +425,7 @@ export default function Home() {
                     await apiRequest('/api/tenant/plan', {
                       ...opts,
                       method: 'PATCH',
-                      body: { planCode },
+                      body: { planCode, region },
                     });
                   })
                 }

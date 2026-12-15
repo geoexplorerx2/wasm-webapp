@@ -27,6 +27,7 @@ export async function GET(request: Request): Promise<Response> {
         name: p.name,
         description: p.description,
         quotaLimits: p.quotaLimits,
+        dbaasLimits: p.dbaasLimits,
         price: app.services.pricing.resolvePlanPrice(p, tenant, regionParam, loc.locale),
         basePrice: p.price,
       })),

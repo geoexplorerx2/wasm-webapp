@@ -11,19 +11,31 @@ const LOCALE_LABEL_KEY: Record<SupportedLocale, string> = {
 const TIMEZONE_OPTIONS = ['UTC', 'Asia/Tehran', 'Europe/Istanbul', 'Europe/Berlin', 'America/New_York'];
 const REGION_OPTIONS = ['US', 'IR', 'TR', 'EU', 'GB'];
 
+export type SessionUserView = {
+  id: number;
+  email: string;
+  fullName: string;
+  role: string;
+  tenantId: number;
+};
+
 type Props = {
   locale: SupportedLocale;
   timezone: string;
   region: string;
   apiKeyInput: string;
+  authMode: 'session' | 'api_key';
+  sessionUser: SessionUserView | null;
   connected: boolean;
   loading: boolean;
   onLocaleChange: (next: SupportedLocale) => void;
   onTimezoneChange: (next: string) => void;
   onRegionChange: (next: string) => void;
   onApiKeyInputChange: (next: string) => void;
+  onAuthModeChange: (mode: 'session' | 'api_key') => void;
   onConnect: () => void;
   onDisconnect: () => void;
+  onLogout: () => void;
   onSaveLocalization: () => void;
   onRefresh: () => void;
   onSeedDemo?: () => void;
@@ -34,14 +46,18 @@ export function ConsoleHeader({
   timezone,
   region,
   apiKeyInput,
+  authMode,
+  sessionUser,
   connected,
   loading,
   onLocaleChange,
   onTimezoneChange,
   onRegionChange,
   onApiKeyInputChange,
+  onAuthModeChange,
   onConnect,
   onDisconnect,
+  onLogout,
   onSaveLocalization,
   onRefresh,
   onSeedDemo,
@@ -81,34 +97,62 @@ export function ConsoleHeader({
 
       <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-12">
         <div className="md:col-span-4">
-          <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
-            {t('apiKeyLabel', locale)}
-          </label>
-          <div className="flex gap-2">
-            <input
-              type="password"
-              value={apiKeyInput}
-              onChange={(e) => onApiKeyInputChange(e.target.value)}
-              placeholder={t('apiKeyPlaceholder', locale)}
-              className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-1.5 text-sm outline-none focus:border-blue-500 dark:border-zinc-700"
-            />
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <label className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
+              {authMode === 'api_key' ? t('apiKeyLabel', locale) : t('sessionModeBtn', locale)}
+            </label>
             <button
               type="button"
-              onClick={onConnect}
-              className="rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700"
+              onClick={() => onAuthModeChange(authMode === 'session' ? 'api_key' : 'session')}
+              className="text-xs text-blue-600 hover:underline dark:text-blue-400"
             >
-              {t('connectBtn', locale)}
+              {authMode === 'session' ? t('apiKeyModeBtn', locale) : t('sessionModeBtn', locale)}
             </button>
-            {connected && (
+          </div>
+          {authMode === 'api_key' ? (
+            <div className="flex gap-2">
+              <input
+                type="password"
+                value={apiKeyInput}
+                onChange={(e) => onApiKeyInputChange(e.target.value)}
+                placeholder={t('apiKeyPlaceholder', locale)}
+                className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-1.5 text-sm outline-none focus:border-blue-500 dark:border-zinc-700"
+              />
               <button
                 type="button"
-                onClick={onDisconnect}
-                className="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                onClick={onConnect}
+                className="rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700"
               >
-                {t('disconnectBtn', locale)}
+                {t('connectBtn', locale)}
               </button>
-            )}
-          </div>
+              {connected && (
+                <button
+                  type="button"
+                  onClick={onDisconnect}
+                  className="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                >
+                  {t('disconnectBtn', locale)}
+                </button>
+              )}
+            </div>
+          ) : sessionUser ? (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs dark:border-zinc-700">
+              <span className="truncate">
+                {t('signedInAs', locale)} <strong>{sessionUser.fullName}</strong> ({sessionUser.email})
+              </span>
+              <button
+                type="button"
+                onClick={onLogout}
+                className="shrink-0 rounded border border-zinc-300 px-2 py-0.5 font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+              >
+                {t('logoutBtn', locale)}
+              </button>
+            </div>
+          ) : (
+            <div className="rounded-lg border border-dashed border-zinc-300 px-3 py-1.5 text-xs text-zinc-500 dark:border-zinc-700">
+              {t('signInTitle', locale)} / {t('registerTitle', locale)}
+            </div>
+          )}
         </div>
 
         <div className="md:col-span-3">

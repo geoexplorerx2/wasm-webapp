@@ -1,10 +1,13 @@
 import type { Uuid } from '../lib/uuid';
-import type { QuotaLimits, RetryPolicy, RateLimit, Price } from './value-objects';
+import type { DbaasLimits, QuotaLimits, RetryPolicy, RateLimit, Price } from './value-objects';
 
 export type { Uuid };
 
 // --- enums (string unions mirror the MySQL ENUM columns) ---
 export type TenantStatus = 'active' | 'suspended' | 'deleted';
+export type UserRole = 'owner' | 'admin' | 'member';
+export type UserStatus = 'active' | 'suspended' | 'deleted';
+export type BillingStatus = 'active' | 'trialing' | 'past_due' | 'canceled' | 'pending_payment';
 export type ApiKeyStatus = 'active' | 'revoked' | 'expired';
 export type EndpointStatus = 'active' | 'paused' | 'deleted';
 export type RuleKind = 'filter' | 'validation' | 'transform';
@@ -42,8 +45,41 @@ export interface Plan {
   name: string;
   description: string | null;
   quotaLimits: QuotaLimits;
+  dbaasLimits: DbaasLimits;
   price: Price | null;
   isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface User {
+  id: number;
+  tenantId: number;
+  email: string;
+  passwordHash: string;
+  fullName: string;
+  role: UserRole;
+  status: UserStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UserSession {
+  id: number;
+  userId: number;
+  tokenHash: Buffer;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface TenantSubscription {
+  id: number;
+  tenantId: number;
+  planId: number;
+  billingStatus: BillingStatus;
+  billingProviderRef: string | null;
+  currentPeriodStart: string;
+  currentPeriodEnd: string | null;
   createdAt: string;
   updatedAt: string;
 }

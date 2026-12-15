@@ -3,7 +3,8 @@ import {
   localizeStatus,
   resolveRequestLocalization,
 } from '../../../../src/application/services/localization';
-import { toMySqlUtc6 } from '../../../../src/lib/datetime';
+import { nowUtc6, toMySqlUtc6 } from '../../../../src/lib/datetime';
+import { DEFAULT_DBAAS_LIMITS } from '../../../../src/domain/value-objects';
 import { ConflictError, NotFoundError, ValidationError } from '../../../../src/lib/errors';
 import { authenticateRequest, handleApiError, parseJsonBody } from '../../../../src/presentation/api-helpers';
 
@@ -22,10 +23,11 @@ export async function GET(request: Request): Promise<Response> {
     const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0));
     const nextMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0, 0));
 
-    const [endpointsCount, destinationsCount, monthlyEventsCount] = await Promise.all([
+    const [endpointsCount, destinationsCount, monthlyEventsCount, subscription] = await Promise.all([
       app.repos.endpoints.countActiveByTenant(tenant.id),
       app.repos.destinations.countActiveByTenant(tenant.id),
       app.repos.events.countByTenantInRange(tenant.id, toMySqlUtc6(monthStart), toMySqlUtc6(nextMonthStart)),
+      app.repos.tenantSubscriptions.findByTenantId(tenant.id),
     ]);
 
     return Response.json({
@@ -44,9 +46,20 @@ export async function GET(request: Request): Promise<Response> {
             description: plan.description,
             price: app.services.pricing.resolvePlanPrice(plan, tenant, regionParam, loc.locale),
             quotaLimits: plan.quotaLimits,
+            dbaasLimits: plan.dbaasLimits,
+          }
+        : null,
+      subscription: subscription
+        ? {
+            billingStatus: subscription.billingStatus,
+            billingStatusLabel: localizeStatus(subscription.billingStatus, loc.locale),
+            billingProviderRef: subscription.billingProviderRef,
+            currentPeriodStart: subscription.currentPeriodStart,
+            currentPeriodEnd: subscription.currentPeriodEnd,
           }
         : null,
       effectiveQuotaLimits: app.services.quota.resolveEffectiveQuotas(tenant, plan),
+      effectiveDbaasLimits: plan?.dbaasLimits ?? DEFAULT_DBAAS_LIMITS,
       usage: {
         endpoints: endpointsCount,
         destinations: destinationsCount,
@@ -98,6 +111,29 @@ export async function PATCH(request: Request): Promise<Response> {
       );
     }
 
+    const regionParam = typeof body.region === 'string' ? body.region : undefined;
+    const paymentMethod = typeof body.paymentMethod === 'string' ? body.paymentMethod : undefined;
+    const resolvedPrice = app.services.pricing.resolvePlanPrice(targetPlan, tenant, regionParam, loc.locale);
+
+    const checkout = await app.services.billing.checkout({
+      tenantId: tenant.id,
+      planCode: targetPlan.code,
+      region: resolvedPrice?.region ?? 'US',
+      currency: resolvedPrice?.currency ?? 'USD',
+      amountCents: resolvedPrice?.amountCents ?? 0,
+      paymentMethod,
+    });
+
+    const periodEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    const subscription = await app.repos.tenantSubscriptions.upsert({
+      tenantId: tenant.id,
+      planId: targetPlan.id,
+      billingStatus: checkout.billingStatus,
+      billingProviderRef: checkout.providerRef,
+      currentPeriodStart: nowUtc6(),
+      currentPeriodEnd: toMySqlUtc6(periodEnd),
+    });
+
     const updated = await app.repos.tenants.updatePlan(tenant.id, targetPlan.id);
     if (!updated) throw new NotFoundError('Tenant not found');
 
@@ -109,10 +145,20 @@ export async function PATCH(request: Request): Promise<Response> {
         id: targetPlan.id,
         code: targetPlan.code,
         name: targetPlan.name,
-        price: app.services.pricing.resolvePlanPrice(targetPlan, updated),
+        price: app.services.pricing.resolvePlanPrice(targetPlan, updated, regionParam, loc.locale),
         quotaLimits: targetPlan.quotaLimits,
+        dbaasLimits: targetPlan.dbaasLimits,
       },
+      subscription: {
+        billingStatus: subscription.billingStatus,
+        billingStatusLabel: localizeStatus(subscription.billingStatus, loc.locale),
+        billingProviderRef: subscription.billingProviderRef,
+        currentPeriodStart: subscription.currentPeriodStart,
+        currentPeriodEnd: subscription.currentPeriodEnd,
+      },
+      checkout,
       effectiveQuotaLimits: app.services.quota.resolveEffectiveQuotas(updated, targetPlan),
+      effectiveDbaasLimits: targetPlan.dbaasLimits,
     });
   } catch (err) {
     return handleApiError(err, locale);
