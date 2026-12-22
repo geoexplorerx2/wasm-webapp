@@ -148,6 +148,7 @@ export interface Destination {
   signatureHeader: string | null;
   filterRuleId: number | null;
   validationRuleId: number | null;
+  transformRuleId: number | null;
   retryPolicy: RetryPolicy;
   timeoutMs: number;
   rateLimit: RateLimit | null;
@@ -166,6 +167,7 @@ export interface Subscription {
   enabled: boolean;
   filterRuleId: number | null;
   validationRuleId: number | null;
+  transformRuleId: number | null;
   retryPolicy: RetryPolicy | null;
   rateLimit: RateLimit | null;
   createdAt: string;

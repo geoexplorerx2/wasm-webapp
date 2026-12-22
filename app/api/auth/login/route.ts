@@ -2,11 +2,16 @@ import { resolveRequestLocalization } from '../../../../src/application/services
 import { buildSessionCookie, verifyPassword } from '../../../../src/application/services/session-auth';
 import { getApp } from '../../../../src/bootstrap';
 import { ForbiddenError, UnauthorizedError, ValidationError } from '../../../../src/lib/errors';
-import { handleApiError, parseJsonBody } from '../../../../src/presentation/api-helpers';
+import {
+  assertSameOriginForCookieAuth,
+  handleApiError,
+  parseJsonBody,
+} from '../../../../src/presentation/api-helpers';
 
 export async function POST(request: Request): Promise<Response> {
   const reqLoc = resolveRequestLocalization(request);
   try {
+    assertSameOriginForCookieAuth(request);
     const app = await getApp();
     const body = await parseJsonBody(request);
 

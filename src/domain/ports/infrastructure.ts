@@ -29,6 +29,11 @@ export interface IdempotencyStore {
    * key was already seen (duplicate), otherwise stores `eventId` and returns null.
    */
   checkAndSet(scope: string, key: string, eventId: Uuid, ttlSeconds: number): Promise<Uuid | null>;
+  /**
+   * Release a previously claimed idempotency key only if it still points to `eventId`.
+   * Prevents poisoned keys when downstream validation/quota/signature checks reject.
+   */
+  release(scope: string, key: string, eventId: Uuid): Promise<void>;
 }
 
 /** Live rate/quota limiting (Redis-backed). */

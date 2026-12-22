@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Parameterized backup script for MySQL, PostgreSQL, Redis, and Qdrant -> MinIO.
+# Parameterized backup script for MySQL, Redis, and deferred DBaaS services
+# (PostgreSQL, Qdrant — active only under `docker compose --profile dbaas`) -> MinIO.
 # Usage: bash infra/scripts/backup-db.sh --target <mysql|postgres|redis|qdrant|all> [--bucket db-backups]
 
 TARGET="all"
@@ -64,7 +65,7 @@ backup_postgres() {
 
 backup_redis() {
   local out="$TMP_DIR/redis_${STAMP}.rdb.gz"
-  docker exec smart_platform_redis redis-cli -a "${REDIS_PASSWORD:-change-me-redis-password}" BGSAVE >/dev/null
+  docker exec -e REDISCLI_AUTH="${REDIS_PASSWORD:-change-me-redis-password}" smart_platform_redis redis-cli BGSAVE >/dev/null
   sleep 2
   docker cp smart_platform_redis:/data/dump.rdb "$TMP_DIR/dump.rdb"
   gzip -c "$TMP_DIR/dump.rdb" > "$out"

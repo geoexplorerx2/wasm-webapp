@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { PLACEHOLDER_MASTER_KEY } from '../../config';
 
 /**
  * Application-layer AES-256-GCM encryption for signing secrets at rest.
@@ -10,6 +11,14 @@ export class SecretCipher {
   private readonly key: Buffer;
 
   constructor(masterKey: string, keyId: string) {
+    if (process.env.NODE_ENV === 'production') {
+      const trimmed = masterKey?.trim() ?? '';
+      if (!trimmed || trimmed === PLACEHOLDER_MASTER_KEY || trimmed.length < 16) {
+        throw new Error(
+          'Invalid MASTER_KEY for production: set an explicit non-default secret (>= 16 chars)',
+        );
+      }
+    }
     this.keyId = keyId;
     this.key = createHash('sha256').update(masterKey).digest();
   }

@@ -26,15 +26,14 @@ set +a
 echo "[1/4] Starting Docker Compose infrastructure..."
 docker compose up -d
 
-echo "[2/4] Waiting for MySQL and PostgreSQL healthchecks..."
+echo "[2/4] Waiting for MySQL healthcheck..."
 for i in $(seq 1 30); do
   mysql_ok="$(docker inspect -f '{{.State.Health.Status}}' smart_platform_mysql 2>/dev/null || echo starting)"
-  pg_ok="$(docker inspect -f '{{.State.Health.Status}}' smart_platform_postgres 2>/dev/null || echo starting)"
-  if [[ "$mysql_ok" == "healthy" && "$pg_ok" == "healthy" ]]; then
+  if [[ "$mysql_ok" == "healthy" ]]; then
     break
   fi
   if [[ "$i" -eq 30 ]]; then
-    echo "error: timed out waiting for MySQL ($mysql_ok) / Postgres ($pg_ok)" >&2
+    echo "error: timed out waiting for MySQL ($mysql_ok)" >&2
     exit 1
   fi
   sleep 2
@@ -85,13 +84,27 @@ else
   echo "  -> skipping 004_users_and_paid_plans.sql (already applied)"
 fi
 
+echo "  -> applying 005_reconcile_enterprise_plan.sql"
+mysql_exec < db/migrations/005_reconcile_enterprise_plan.sql
+
+if ! mysql_exec -Nse "SHOW COLUMNS FROM destinations LIKE 'transform_rule_id';" | grep -q transform_rule_id; then
+  echo "  -> applying 006_transform_rule_columns.sql"
+  mysql_exec < db/migrations/006_transform_rule_columns.sql
+else
+  echo "  -> skipping 006_transform_rule_columns.sql (already applied)"
+fi
+
 echo "  -> applying db/maintenance/partition_maintenance.sql"
 mysql_exec < db/maintenance/partition_maintenance.sql
 
-echo "  -> ensuring pgvector extension in PostgreSQL"
-docker exec -i -e PGPASSWORD="${POSTGRES_PASSWORD:-change-me-postgres-password}" smart_platform_postgres \
-  psql -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-smart_platform_vec}" \
-  -c "CREATE EXTENSION IF NOT EXISTS vector;" >/dev/null
+if [[ "$(docker inspect -f '{{.State.Running}}' smart_platform_postgres 2>/dev/null || echo false)" == "true" ]]; then
+  echo "  -> ensuring pgvector extension in PostgreSQL (dbaas profile active)"
+  docker exec -i -e PGPASSWORD="${POSTGRES_PASSWORD:-change-me-postgres-password}" smart_platform_postgres \
+    psql -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-smart_platform_vec}" \
+    -c "CREATE EXTENSION IF NOT EXISTS vector;" >/dev/null
+else
+  echo "  -> skipping PostgreSQL pgvector (deferred dbaas profile not running)"
+fi
 
 if [[ "$MIGRATE_ONLY" == "true" ]]; then
   echo "Migrations complete (--migrate-only)."

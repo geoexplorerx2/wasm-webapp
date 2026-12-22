@@ -12,7 +12,7 @@ import type {
   WebhookEventRepository,
 } from '../../domain/ports/repositories';
 import { nowUtc6, toMySqlUtc6 } from '../../lib/datetime';
-import { assertSafeDestinationUrl } from '../../lib/ssrf';
+import { assertSafeDestinationUrl, safePinnedFetch } from '../../lib/ssrf';
 import { uuidv7 } from '../../lib/uuid';
 import { ConfigResolution } from '../services/config-resolution';
 import { aggregateEventStatus } from '../services/event-status-aggregator';
@@ -65,7 +65,7 @@ export class ProcessDeliveryUseCase {
       objectKey: event.objectKey,
     });
 
-    const requestHeaders = this.buildBaseHeaders(destination);
+    const requestHeaders = this.buildBaseHeaders(destination, event.payloadContentType);
     const attempt = this.buildAttempt(job, destination, requestHeaders, body);
     await this.attempts.create(attempt);
     await this.syncEventStatus(event);
@@ -138,14 +138,21 @@ export class ProcessDeliveryUseCase {
       return;
     }
 
-    // Transform rule (optional, configured via destination.metadata.transformRuleId).
+    // Transform rule (subscription override -> destination column -> legacy metadata fallback).
     let outboundBody = body;
-    const transformRuleId = this.resolution.resolveTransformRuleId(destination);
+    const transformRuleId = this.resolution.resolveTransformRuleId(destination, subscription);
     if (transformRuleId && parsedPayload !== null) {
       const rule = await this.rules.findById(transformRuleId);
       if (rule && rule.kind === 'transform') {
-        const transformed = this.rulesEval.applyTransform(rule.expression, parsedPayload);
-        outboundBody = Buffer.from(JSON.stringify(transformed), 'utf8');
+        try {
+          const transformed = this.rulesEval.applyTransform(rule.expression, parsedPayload);
+          outboundBody = Buffer.from(JSON.stringify(transformed), 'utf8');
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Transform rule evaluation failed';
+          this.logger.warn('transform rule evaluation failed', { ruleId: rule.id, error: msg });
+          await this.finishFailure(job, event, destination, subscription, 'validation', msg);
+          return;
+        }
       }
     }
 
@@ -177,22 +184,19 @@ export class ProcessDeliveryUseCase {
     let responseBody: Buffer | null = null;
 
     try {
-      const res = await this.fetchWithTimeout(
-        destination.url,
-        {
-          method: destination.method,
-          headers: requestHeaders,
-          body:
-            destination.method === 'GET' || destination.method === 'HEAD'
-              ? undefined
-              : new Uint8Array(outboundBody),
-        },
-        destination.timeoutMs,
-      );
+      const res = await safePinnedFetch(destination.url, {
+        method: destination.method,
+        headers: requestHeaders,
+        body:
+          destination.method === 'GET' || destination.method === 'HEAD'
+            ? undefined
+            : outboundBody,
+        timeoutMs: destination.timeoutMs,
+        maxRedirects: 3,
+      });
       statusCode = res.status;
-      responseHeaders = Object.fromEntries(res.headers.entries());
-      const raw = Buffer.from(await res.arrayBuffer());
-      responseBody = raw.subarray(0, config.payload.snippetBytes);
+      responseHeaders = res.headers;
+      responseBody = res.body.subarray(0, config.payload.snippetBytes);
 
       if (statusCode >= 200 && statusCode < 300) {
         errorClass = null;
@@ -358,8 +362,12 @@ export class ProcessDeliveryUseCase {
     };
   }
 
-  private buildBaseHeaders(destination: Destination): Record<string, string> {
-    const headers: Record<string, string> = { 'content-type': 'application/json' };
+  private buildBaseHeaders(
+    destination: Destination,
+    payloadContentType?: string | null,
+  ): Record<string, string> {
+    const contentType = payloadContentType?.trim() || 'application/json';
+    const headers: Record<string, string> = { 'content-type': contentType };
     if (destination.customHeaders && typeof destination.customHeaders === 'object') {
       for (const [k, v] of Object.entries(destination.customHeaders as Record<string, unknown>)) {
         headers[k.toLowerCase()] = String(v);
@@ -397,15 +405,5 @@ export class ProcessDeliveryUseCase {
       return 'network';
     }
     return 'internal';
-  }
-
-  private async fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      return await fetch(url, { ...init, signal: controller.signal });
-    } finally {
-      clearTimeout(timer);
-    }
   }
 }

@@ -40,10 +40,18 @@ export class MySqlApiKeyRepository implements ApiKeyRepository {
 
   async findByPrefix(prefix: string): Promise<ApiKey | null> {
     const [rows] = await this.pool.execute<ApiKeyRow[]>(
-      'SELECT * FROM api_keys WHERE key_prefix = ? LIMIT 5',
+      'SELECT * FROM api_keys WHERE key_prefix = ? LIMIT 1',
       [prefix],
     );
     return rows[0] ? map(rows[0]) : null;
+  }
+
+  async findAllByPrefix(prefix: string): Promise<ApiKey[]> {
+    const [rows] = await this.pool.execute<ApiKeyRow[]>(
+      'SELECT * FROM api_keys WHERE key_prefix = ? ORDER BY id DESC LIMIT 50',
+      [prefix],
+    );
+    return rows.map(map);
   }
 
   async create(data: Omit<ApiKey, 'id' | 'lastUsedAt' | 'revokedAt' | 'createdAt' | 'updatedAt'>): Promise<ApiKey> {

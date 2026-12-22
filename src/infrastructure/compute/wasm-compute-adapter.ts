@@ -272,4 +272,12 @@ export class WasmComputeAdapter implements ComputeAdapter {
       return this.fallback.transformPayload(expression, payload);
     }
   }
+
+  addScaled(a: number, b: number, scale: number): number {
+    return this.wasm.exports.add_scaled(Math.trunc(a), Math.trunc(b), Math.trunc(scale));
+  }
+
+  fibonacci(n: number): number {
+    return this.wasm.exports.fibonacci(Math.trunc(n));
+  }
 }

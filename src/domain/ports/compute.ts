@@ -33,4 +33,10 @@ export interface ComputeAdapter {
 
   /** Apply a declarative JSON-AST transform rule to a parsed JSON payload. */
   transformPayload(expression: unknown, payload: unknown): unknown;
+
+  /** Diagnostic math helper: (a + b) * scale. */
+  addScaled(a: number, b: number, scale: number): number;
+
+  /** Diagnostic math helper: nth Fibonacci number. */
+  fibonacci(n: number): number;
 }

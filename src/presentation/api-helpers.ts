@@ -8,7 +8,136 @@ import {
 } from '../application/services/localization';
 import { getApp, type AppContext } from '../bootstrap';
 import type { DeadLetterEvent, DeliveryAttempt, Destination, Endpoint, UserRole, WebhookEvent } from '../domain/entities';
-import { AppError, ConflictError, ValidationError } from '../lib/errors';
+import { AppError, ConflictError, ForbiddenError, ValidationError } from '../lib/errors';
+
+const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+const ROLE_SCOPES: Record<UserRole, readonly string[]> = {
+  owner: ['*'],
+  admin: [
+    'plans:read',
+    'tenant:read',
+    'tenant:write',
+    'endpoints:read',
+    'endpoints:write',
+    'destinations:read',
+    'destinations:write',
+    'rules:read',
+    'rules:write',
+    'subscriptions:read',
+    'subscriptions:write',
+    'events:read',
+    'delivery_attempts:read',
+    'dead_letters:read',
+    'dead_letters:replay',
+    'dead_letters:discard',
+  ],
+  member: [
+    'plans:read',
+    'tenant:read',
+    'endpoints:read',
+    'destinations:read',
+    'rules:read',
+    'subscriptions:read',
+    'events:read',
+    'delivery_attempts:read',
+    'dead_letters:read',
+  ],
+};
+
+function assertSessionRoleAuthorized(role: UserRole, requiredScope: string): void {
+  const allowed = ROLE_SCOPES[role] ?? [];
+  if (allowed.includes('*') || allowed.includes(requiredScope)) {
+    return;
+  }
+  throw new ForbiddenError(`Role '${role}' lacks permission for scope: ${requiredScope}`);
+}
+
+function getExpectedOrigin(request: Request): string | null {
+  try {
+    const reqUrl = new URL(request.url);
+    const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
+    const host = forwardedHost || request.headers.get('host')?.trim();
+    const proto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() || reqUrl.protocol.replace(':', '');
+    if (host) {
+      return `${proto}://${host}`.toLowerCase();
+    }
+    return reqUrl.origin.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Verifies same-origin intent for cookie-authenticated state-changing requests
+ * to defend against CSRF alongside SameSite=Lax session cookies.
+ */
+export function assertSameOriginForCookieAuth(request: Request): void {
+  if (!STATE_CHANGING_METHODS.has(request.method.toUpperCase())) return;
+
+  const secFetchSite = request.headers.get('sec-fetch-site')?.trim().toLowerCase();
+  if (secFetchSite === 'cross-site') {
+    throw new ForbiddenError('Cross-site request blocked');
+  }
+
+  const expectedOrigin = getExpectedOrigin(request);
+  const originHeader = request.headers.get('origin')?.trim();
+  if (originHeader) {
+    let originNorm: string;
+    try {
+      originNorm = new URL(originHeader).origin.toLowerCase();
+    } catch {
+      throw new ForbiddenError('Invalid Origin header');
+    }
+    if (!expectedOrigin || originNorm !== expectedOrigin) {
+      throw new ForbiddenError('Cross-origin request blocked');
+    }
+    return;
+  }
+
+  const refererHeader = request.headers.get('referer')?.trim();
+  if (refererHeader) {
+    let refererOrigin: string;
+    try {
+      refererOrigin = new URL(refererHeader).origin.toLowerCase();
+    } catch {
+      throw new ForbiddenError('Invalid Referer header');
+    }
+    if (!expectedOrigin || refererOrigin !== expectedOrigin) {
+      throw new ForbiddenError('Cross-origin request blocked');
+    }
+    return;
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    const hasCustomHeader =
+      request.headers.get('x-requested-with') !== null ||
+      request.headers.get('x-csrf-protection') !== null;
+    if (!hasCustomHeader) {
+      throw new ForbiddenError('Missing Origin header for cookie-authenticated mutation');
+    }
+  }
+}
+
+function scrubSecrets(message: string): string {
+  return message
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]')
+    .replace(/sp_(?:live|dev)_[a-f0-9]+/gi, 'sp_[REDACTED]');
+}
+
+/** Logs unexpected server errors without leaking headers, tokens, or payloads. */
+export function logServerError(context: string, err: unknown): void {
+  if (err instanceof Error) {
+    const maybeCode = (err as { code?: unknown }).code;
+    console.error(`[error] ${context}`, {
+      name: err.name,
+      message: scrubSecrets(err.message),
+      ...(typeof maybeCode === 'string' || typeof maybeCode === 'number' ? { code: maybeCode } : {}),
+    });
+    return;
+  }
+  console.error(`[error] ${context}`, { message: scrubSecrets(String(err)) });
+}
 
 export type LocalizationContext = {
   locale?: string | null;
@@ -48,6 +177,8 @@ export async function authenticateRequest(
     };
   } else {
     const session = await app.services.sessionAuth.authenticateCookie(request.headers);
+    assertSameOriginForCookieAuth(request);
+    assertSessionRoleAuthorized(session.role, requiredScope);
     auth = {
       tenantId: session.tenantId,
       locale: session.locale,
@@ -110,6 +241,7 @@ export function handleApiError(err: unknown, locale?: string | null): Response {
       );
     }
   }
+  logServerError('api', err);
   return Response.json(
     { error: 'INTERNAL', message: localizeError('INTERNAL', 'Internal server error', locale) },
     { status: 500 },

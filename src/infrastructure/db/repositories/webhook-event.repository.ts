@@ -95,6 +95,20 @@ export class MySqlWebhookEventRepository implements WebhookEventRepository {
     return rows[0] ? map(rows[0]) : null;
   }
 
+  async findByEndpointIdempotencyKey(
+    endpointId: number,
+    idempotencyKey: string,
+    sinceUtc6: string,
+  ): Promise<WebhookEvent | null> {
+    const [rows] = await this.pool.execute<WebhookEventRow[]>(
+      `SELECT * FROM webhook_events
+        WHERE endpoint_id = ? AND idempotency_key = ? AND created_at >= ?
+        ORDER BY created_at DESC LIMIT 1`,
+      [endpointId, idempotencyKey, sinceUtc6],
+    );
+    return rows[0] ? map(rows[0]) : null;
+  }
+
   async listByTenant(
     tenantId: number,
     opts?: { endpointId?: number; status?: EventStatus; limit?: number; offset?: number },

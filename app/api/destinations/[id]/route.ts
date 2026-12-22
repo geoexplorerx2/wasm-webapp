@@ -1,3 +1,4 @@
+import { resolveRequestLocalization } from '../../../../src/application/services/localization';
 import type { Destination } from '../../../../src/domain/entities';
 import { mapRateLimit, mapRetryPolicy } from '../../../../src/infrastructure/db/json-mappers';
 import { NotFoundError, ValidationError } from '../../../../src/lib/errors';
@@ -14,16 +15,18 @@ export async function GET(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ): Promise<Response> {
+  let locale: string = resolveRequestLocalization(request).locale;
   try {
-    const { app, auth } = await authenticateRequest(request, 'destinations:read');
+    const { app, auth, loc } = await authenticateRequest(request, 'destinations:read');
+    locale = loc.locale;
     const id = parsePositiveIntId((await context.params).id, 'destination id');
     const item = await app.repos.destinations.findById(id);
     if (!item || item.tenantId !== auth.tenantId || item.status === 'deleted') {
       throw new NotFoundError('Destination not found');
     }
-    return Response.json(serializeDestination(item));
+    return Response.json(serializeDestination(item, loc));
   } catch (err) {
-    return handleApiError(err);
+    return handleApiError(err, locale);
   }
 }
 
@@ -31,8 +34,10 @@ export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ): Promise<Response> {
+  let locale: string = resolveRequestLocalization(request).locale;
   try {
-    const { app, auth } = await authenticateRequest(request, 'destinations:write');
+    const { app, auth, loc } = await authenticateRequest(request, 'destinations:write');
+    locale = loc.locale;
     const id = parsePositiveIntId((await context.params).id, 'destination id');
     const body = await parseJsonBody(request);
 
@@ -82,6 +87,17 @@ export async function PATCH(
         patch.validationRuleId = body.validationRuleId;
       }
     }
+    if (body.transformRuleId !== undefined) {
+      if (body.transformRuleId === null) {
+        patch.transformRuleId = null;
+      } else if (typeof body.transformRuleId === 'number') {
+        const rule = await app.repos.rules.findById(body.transformRuleId);
+        if (!rule || rule.tenantId !== auth.tenantId || rule.kind !== 'transform') {
+          throw new ValidationError('Invalid transformRuleId');
+        }
+        patch.transformRuleId = body.transformRuleId;
+      }
+    }
     if (body.retryPolicy !== undefined) patch.retryPolicy = mapRetryPolicy(body.retryPolicy);
     if (typeof body.timeoutMs === 'number' && body.timeoutMs > 0) patch.timeoutMs = Math.trunc(body.timeoutMs);
     if (body.rateLimit !== undefined) patch.rateLimit = mapRateLimit(body.rateLimit);
@@ -101,9 +117,9 @@ export async function PATCH(
 
     const updated = await app.repos.destinations.update(id, auth.tenantId, patch);
     if (!updated) throw new NotFoundError('Destination not found');
-    return Response.json(serializeDestination(updated));
+    return Response.json(serializeDestination(updated, loc));
   } catch (err) {
-    return handleApiError(err);
+    return handleApiError(err, locale);
   }
 }
 
@@ -111,13 +127,15 @@ export async function DELETE(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ): Promise<Response> {
+  let locale: string = resolveRequestLocalization(request).locale;
   try {
-    const { app, auth } = await authenticateRequest(request, 'destinations:write');
+    const { app, auth, loc } = await authenticateRequest(request, 'destinations:write');
+    locale = loc.locale;
     const id = parsePositiveIntId((await context.params).id, 'destination id');
     const deleted = await app.repos.destinations.softDelete(id, auth.tenantId);
     if (!deleted) throw new NotFoundError('Destination not found');
     return Response.json({ deleted: true });
   } catch (err) {
-    return handleApiError(err);
+    return handleApiError(err, locale);
   }
 }

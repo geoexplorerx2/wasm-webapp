@@ -13,6 +13,7 @@ type SubscriptionRow = RowDataPacket & {
   enabled: number;
   filter_rule_id: number | null;
   validation_rule_id: number | null;
+  transform_rule_id?: number | null;
   retry_policy: RetryPolicy | null;
   rate_limit: RateLimit | null;
   created_at: string;
@@ -28,6 +29,7 @@ function map(row: SubscriptionRow): Subscription {
     enabled: row.enabled === 1,
     filterRuleId: row.filter_rule_id,
     validationRuleId: row.validation_rule_id,
+    transformRuleId: row.transform_rule_id ?? null,
     retryPolicy: row.retry_policy ? mapRetryPolicy(row.retry_policy) : null,
     rateLimit: mapRateLimit(row.rate_limit),
     createdAt: row.created_at,
@@ -83,8 +85,9 @@ export class MySqlSubscriptionRepository implements SubscriptionRepository {
   async create(data: Omit<Subscription, 'id' | 'createdAt' | 'updatedAt'>): Promise<Subscription> {
     const [res] = await this.pool.execute<ResultSetHeader>(
       `INSERT INTO subscriptions
-         (tenant_id, endpoint_id, destination_id, enabled, filter_rule_id, validation_rule_id, retry_policy, rate_limit)
-       VALUES (?,?,?,?,?,?,?,?)`,
+         (tenant_id, endpoint_id, destination_id, enabled, filter_rule_id, validation_rule_id, transform_rule_id,
+          retry_policy, rate_limit)
+       VALUES (?,?,?,?,?,?,?,?,?)`,
       [
         data.tenantId,
         data.endpointId,
@@ -92,6 +95,7 @@ export class MySqlSubscriptionRepository implements SubscriptionRepository {
         data.enabled ? 1 : 0,
         data.filterRuleId,
         data.validationRuleId,
+        data.transformRuleId,
         data.retryPolicy ? JSON.stringify(data.retryPolicy) : null,
         data.rateLimit ? JSON.stringify(data.rateLimit) : null,
       ],
@@ -110,6 +114,7 @@ export class MySqlSubscriptionRepository implements SubscriptionRepository {
       enabled: ['enabled', (v) => (v ? 1 : 0)],
       filterRuleId: ['filter_rule_id', (v) => (v === null ? null : Number(v))],
       validationRuleId: ['validation_rule_id', (v) => (v === null ? null : Number(v))],
+      transformRuleId: ['transform_rule_id', (v) => (v === null ? null : Number(v))],
       retryPolicy: ['retry_policy', (v) => (v ? JSON.stringify(v) : null)],
       rateLimit: ['rate_limit', (v) => (v ? JSON.stringify(v) : null)],
     };

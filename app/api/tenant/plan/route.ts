@@ -19,14 +19,12 @@ export async function GET(request: Request): Promise<Response> {
 
     const plan = tenant.planId ? await app.repos.plans.findById(tenant.planId) : null;
     const regionParam = new URL(request.url).searchParams.get('region');
-    const now = new Date();
-    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0));
-    const nextMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0, 0));
+    const usageWindow = await app.services.quota.resolveUsageWindow(tenant.id);
 
     const [endpointsCount, destinationsCount, monthlyEventsCount, subscription] = await Promise.all([
       app.repos.endpoints.countActiveByTenant(tenant.id),
       app.repos.destinations.countActiveByTenant(tenant.id),
-      app.repos.events.countByTenantInRange(tenant.id, toMySqlUtc6(monthStart), toMySqlUtc6(nextMonthStart)),
+      app.repos.events.countByTenantInRange(tenant.id, usageWindow.startUtc6, usageWindow.endUtc6),
       app.repos.tenantSubscriptions.findByTenantId(tenant.id),
     ]);
 
@@ -134,21 +132,33 @@ export async function PATCH(request: Request): Promise<Response> {
       currentPeriodEnd: toMySqlUtc6(periodEnd),
     });
 
-    const updated = await app.repos.tenants.updatePlan(tenant.id, targetPlan.id);
-    if (!updated) throw new NotFoundError('Tenant not found');
+    const shouldActivatePlan =
+      checkout.billingStatus === 'active' || checkout.billingStatus === 'trialing';
+    const effectiveTenant = shouldActivatePlan
+      ? await app.repos.tenants.updatePlan(tenant.id, targetPlan.id)
+      : tenant;
+    if (!effectiveTenant) throw new NotFoundError('Tenant not found');
+    const activePlan = shouldActivatePlan
+      ? targetPlan
+      : effectiveTenant.planId
+        ? await app.repos.plans.findById(effectiveTenant.planId)
+        : null;
 
     return Response.json({
-      tenantId: updated.id,
-      locale: updated.locale,
-      timezone: updated.timezone,
-      plan: {
-        id: targetPlan.id,
-        code: targetPlan.code,
-        name: targetPlan.name,
-        price: app.services.pricing.resolvePlanPrice(targetPlan, updated, regionParam, loc.locale),
-        quotaLimits: targetPlan.quotaLimits,
-        dbaasLimits: targetPlan.dbaasLimits,
-      },
+      tenantId: effectiveTenant.id,
+      locale: effectiveTenant.locale,
+      timezone: effectiveTenant.timezone,
+      pendingPlanChange: !shouldActivatePlan,
+      plan: activePlan
+        ? {
+            id: activePlan.id,
+            code: activePlan.code,
+            name: activePlan.name,
+            price: app.services.pricing.resolvePlanPrice(activePlan, effectiveTenant, regionParam, loc.locale),
+            quotaLimits: activePlan.quotaLimits,
+            dbaasLimits: activePlan.dbaasLimits,
+          }
+        : null,
       subscription: {
         billingStatus: subscription.billingStatus,
         billingStatusLabel: localizeStatus(subscription.billingStatus, loc.locale),
@@ -157,8 +167,8 @@ export async function PATCH(request: Request): Promise<Response> {
         currentPeriodEnd: subscription.currentPeriodEnd,
       },
       checkout,
-      effectiveQuotaLimits: app.services.quota.resolveEffectiveQuotas(updated, targetPlan),
-      effectiveDbaasLimits: targetPlan.dbaasLimits,
+      effectiveQuotaLimits: app.services.quota.resolveEffectiveQuotas(effectiveTenant, activePlan),
+      effectiveDbaasLimits: activePlan?.dbaasLimits ?? DEFAULT_DBAAS_LIMITS,
     });
   } catch (err) {
     return handleApiError(err, locale);

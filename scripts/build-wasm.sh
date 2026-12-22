@@ -14,20 +14,31 @@ fi
 # shellcheck disable=SC1091
 source "$EMSDK/emsdk_env.sh"
 
-mkdir -p public/wasm
+# Legacy browser demo (unused by the main webhook console) is opt-in so it
+# does not drift from the active bare wasm32 server compute engine.
+BUILD_BROWSER_DEMO="${BUILD_BROWSER_DEMO:-false}"
+if [[ "${1:-}" == "--with-browser-demo" ]]; then
+  BUILD_BROWSER_DEMO="true"
+fi
 
-em++ cpp/compute.cpp \
-  -O3 \
-  -flto \
-  -sSTRICT \
-  -sEXPORT_ES6 \
-  -sENVIRONMENT=web \
-  -sALLOW_MEMORY_GROWTH \
-  -lembind \
-  --no-entry \
-  -o public/wasm/compute.js
+if [[ "$BUILD_BROWSER_DEMO" == "true" ]]; then
+  mkdir -p public/wasm
 
-echo "built public/wasm/compute.js and public/wasm/compute.wasm"
+  em++ cpp/compute.cpp \
+    -O3 \
+    -flto \
+    -sSTRICT \
+    -sEXPORT_ES6 \
+    -sENVIRONMENT=web \
+    -sALLOW_MEMORY_GROWTH \
+    -lembind \
+    --no-entry \
+    -o public/wasm/compute.js
+
+  echo "built legacy browser demo: public/wasm/compute.js and public/wasm/compute.wasm"
+else
+  echo "skipping legacy Emscripten browser demo (pass --with-browser-demo to build)"
+fi
 
 # --- Server target: bare wasm32 (no Emscripten runtime) ---
 # Compiles cpp/compute_raw.cpp to a freestanding .wasm that Node.js loads
@@ -68,3 +79,13 @@ mkdir -p server-wasm
   cpp/src/math_demo.cpp
 
 echo "built server-wasm/compute.wasm"
+
+if command -v sha256sum >/dev/null 2>&1; then
+  sha256sum server-wasm/compute.wasm > server-wasm/compute.wasm.sha256
+elif command -v shasum >/dev/null 2>&1; then
+  shasum -a 256 server-wasm/compute.wasm > server-wasm/compute.wasm.sha256
+else
+  node -e "const fs=require('fs'),c=require('crypto');const h=c.createHash('sha256').update(fs.readFileSync('server-wasm/compute.wasm')).digest('hex');fs.writeFileSync('server-wasm/compute.wasm.sha256', h+'  server-wasm/compute.wasm\n');"
+fi
+
+echo "wrote server-wasm/compute.wasm.sha256"

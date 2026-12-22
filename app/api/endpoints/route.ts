@@ -1,3 +1,4 @@
+import { resolveRequestLocalization } from '../../../src/application/services/localization';
 import type { EndpointStatus } from '../../../src/domain/entities';
 import { NotFoundError, ValidationError } from '../../../src/lib/errors';
 import { ulid } from '../../../src/lib/uuid';
@@ -9,18 +10,22 @@ import {
 } from '../../../src/presentation/api-helpers';
 
 export async function GET(request: Request): Promise<Response> {
+  let locale: string = resolveRequestLocalization(request).locale;
   try {
-    const { app, auth } = await authenticateRequest(request, 'endpoints:read');
+    const { app, auth, loc } = await authenticateRequest(request, 'endpoints:read');
+    locale = loc.locale;
     const items = await app.repos.endpoints.listByTenant(auth.tenantId);
-    return Response.json({ items: items.map((e) => serializeEndpoint(e, auth)) });
+    return Response.json({ items: items.map((e) => serializeEndpoint(e, loc)) });
   } catch (err) {
-    return handleApiError(err);
+    return handleApiError(err, locale);
   }
 }
 
 export async function POST(request: Request): Promise<Response> {
+  let locale: string = resolveRequestLocalization(request).locale;
   try {
-    const { app, auth } = await authenticateRequest(request, 'endpoints:write');
+    const { app, auth, loc } = await authenticateRequest(request, 'endpoints:write');
+    locale = loc.locale;
     const body = await parseJsonBody(request);
 
     const name = typeof body.name === 'string' ? body.name.trim() : '';
@@ -66,8 +71,8 @@ export async function POST(request: Request): Promise<Response> {
       metadata: body.metadata ?? null,
     });
 
-    return Response.json(serializeEndpoint(created), { status: 201 });
+    return Response.json(serializeEndpoint(created, loc), { status: 201 });
   } catch (err) {
-    return handleApiError(err);
+    return handleApiError(err, locale);
   }
 }

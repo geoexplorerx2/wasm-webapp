@@ -23,6 +23,7 @@ export type DestinationItem = {
   status: string;
   statusLabel?: string;
   signingAlgorithm: string;
+  transformRuleId?: number | null;
   maxPayloadBytes: number;
   createdAt: string;
   createdAtLocal?: string | null;
@@ -43,6 +44,7 @@ export type SubscriptionItem = {
   enabled: boolean;
   filterRuleId: number | null;
   validationRuleId: number | null;
+  transformRuleId?: number | null;
   createdAt: string;
 };
 
@@ -71,6 +73,7 @@ type Props = {
     signingAlgorithm: string;
     signingSecret?: string;
     signatureHeader?: string;
+    transformRuleId?: number | null;
   }) => Promise<void>;
   onToggleDestination: (dest: DestinationItem) => Promise<void>;
   onDeleteDestination: (id: number) => Promise<void>;
@@ -81,6 +84,7 @@ type Props = {
     destinationId: number;
     filterRuleId: number | null;
     validationRuleId: number | null;
+    transformRuleId?: number | null;
   }) => Promise<void>;
   onToggleSubscription: (sub: SubscriptionItem) => Promise<void>;
   onDeleteSubscription: (id: number) => Promise<void>;
@@ -103,6 +107,7 @@ export function ResourcesPanel(props: Props) {
   const [destAlgo, setDestAlgo] = useState('none');
   const [destSecret, setDestSecret] = useState('');
   const [destSigHeader, setDestSigHeader] = useState('x-webhook-signature');
+  const [destTransformId, setDestTransformId] = useState<string>('');
 
   // Rule form state
   const [ruleName, setRuleName] = useState('');
@@ -114,6 +119,7 @@ export function ResourcesPanel(props: Props) {
   const [subDestId, setSubDestId] = useState<number>(props.destinations[0]?.id ?? 0);
   const [subFilterId, setSubFilterId] = useState<string>('');
   const [subValId, setSubValId] = useState<string>('');
+  const [subTransformId, setSubTransformId] = useState<string>('');
 
   if (mode === 'endpoints') {
     return (
@@ -134,7 +140,7 @@ export function ResourcesPanel(props: Props) {
           className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
         >
           <h2 className="text-base font-semibold">{t('createEndpointTitle', locale)}</h2>
-          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
             <input
               required
               value={epName}
@@ -250,10 +256,12 @@ export function ResourcesPanel(props: Props) {
               signingAlgorithm: destAlgo,
               signingSecret: destSecret || undefined,
               signatureHeader: destAlgo === 'hmac-sha256' ? destSigHeader : undefined,
+              transformRuleId: destTransformId ? Number(destTransformId) : null,
             });
             setDestName('');
             setDestUrl('');
             setDestSecret('');
+            setDestTransformId('');
           }}
           className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
         >
@@ -298,22 +306,38 @@ export function ResourcesPanel(props: Props) {
               {t('createBtn', locale)}
             </button>
           </div>
-          {destAlgo === 'hmac-sha256' && (
-            <div className="mt-2 flex flex-wrap gap-2">
-              <input
-                value={destSecret}
-                onChange={(e) => setDestSecret(e.target.value)}
-                placeholder={t('signingSecretLabel', locale)}
-                className="rounded-lg border border-zinc-300 bg-transparent px-3 py-1.5 text-sm dark:border-zinc-700"
-              />
-              <input
-                value={destSigHeader}
-                onChange={(e) => setDestSigHeader(e.target.value)}
-                placeholder={t('signatureHeaderLabel', locale)}
-                className="rounded-lg border border-zinc-300 bg-transparent px-3 py-1.5 text-sm dark:border-zinc-700"
-              />
-            </div>
-          )}
+          <div className="mt-2 flex flex-wrap gap-2">
+            <select
+              value={destTransformId}
+              onChange={(e) => setDestTransformId(e.target.value)}
+              className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+            >
+              <option value="">Transform: {t('noneOption', locale)}</option>
+              {props.rules
+                .filter((r) => r.kind === 'transform')
+                .map((r) => (
+                  <option key={r.id} value={r.id}>
+                    Transform: {r.name}
+                  </option>
+                ))}
+            </select>
+            {destAlgo === 'hmac-sha256' && (
+              <>
+                <input
+                  value={destSecret}
+                  onChange={(e) => setDestSecret(e.target.value)}
+                  placeholder={t('signingSecretLabel', locale)}
+                  className="rounded-lg border border-zinc-300 bg-transparent px-3 py-1.5 text-sm dark:border-zinc-700"
+                />
+                <input
+                  value={destSigHeader}
+                  onChange={(e) => setDestSigHeader(e.target.value)}
+                  placeholder={t('signatureHeaderLabel', locale)}
+                  className="rounded-lg border border-zinc-300 bg-transparent px-3 py-1.5 text-sm dark:border-zinc-700"
+                />
+              </>
+            )}
+          </div>
         </form>
 
         <section className="overflow-x-auto rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
@@ -473,12 +497,13 @@ export function ResourcesPanel(props: Props) {
             destinationId: subDestId || props.destinations[0]?.id || 0,
             filterRuleId: subFilterId ? Number(subFilterId) : null,
             validationRuleId: subValId ? Number(subValId) : null,
+            transformRuleId: subTransformId ? Number(subTransformId) : null,
           });
         }}
         className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
       >
         <h2 className="text-base font-semibold">{t('createSubscriptionTitle', locale)}</h2>
-        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
           <select
             value={subEpId || props.endpoints[0]?.id || ''}
             onChange={(e) => setSubEpId(Number(e.target.value))}
@@ -523,6 +548,20 @@ export function ResourcesPanel(props: Props) {
             <option value="">{t('noneOption', locale)}</option>
             {props.rules
               .filter((r) => r.kind === 'validation')
+              .map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+          </select>
+          <select
+            value={subTransformId}
+            onChange={(e) => setSubTransformId(e.target.value)}
+            className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+          >
+            <option value="">Transform: {t('noneOption', locale)}</option>
+            {props.rules
+              .filter((r) => r.kind === 'transform')
               .map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.name}

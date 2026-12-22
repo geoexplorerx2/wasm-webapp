@@ -1,4 +1,4 @@
-import type { RowDataPacket } from 'mysql2/promise';
+import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import type { Uuid } from '../../../lib/uuid';
 import { uuidToBuffer, bufferToUuid } from '../../../lib/uuid';
 import type { DeadLetterEvent, DeadLetterStatus } from '../../../domain/entities';
@@ -116,21 +116,33 @@ export class MySqlDeadLetterRepository implements DeadLetterRepository {
     return rows[0] ? map(rows[0]) : null;
   }
 
-  async markReplayed(id: Uuid, createdAt: string, replayedAt: string, replayAttemptId: Uuid): Promise<void> {
-    await this.pool.execute(
+  async markReplayed(id: Uuid, createdAt: string, replayedAt: string, replayAttemptId: Uuid): Promise<boolean> {
+    const [res] = await this.pool.execute<ResultSetHeader>(
       `UPDATE dead_letter_events
           SET status = 'replayed', replayed_at = ?, replay_attempt_id = ?
-        WHERE id = ? AND created_at = ?`,
+        WHERE id = ? AND created_at = ? AND status = 'pending'`,
       [replayedAt, uuidToBuffer(replayAttemptId), uuidToBuffer(id), createdAt],
     );
+    return res.affectedRows > 0;
   }
 
-  async markDiscarded(id: Uuid, createdAt: string): Promise<void> {
-    await this.pool.execute(
+  async revertReplay(id: Uuid, createdAt: string, replayAttemptId: Uuid): Promise<boolean> {
+    const [res] = await this.pool.execute<ResultSetHeader>(
+      `UPDATE dead_letter_events
+          SET status = 'pending', replayed_at = NULL, replay_attempt_id = NULL
+        WHERE id = ? AND created_at = ? AND status = 'replayed' AND replay_attempt_id = ?`,
+      [uuidToBuffer(id), createdAt, uuidToBuffer(replayAttemptId)],
+    );
+    return res.affectedRows > 0;
+  }
+
+  async markDiscarded(id: Uuid, createdAt: string): Promise<boolean> {
+    const [res] = await this.pool.execute<ResultSetHeader>(
       `UPDATE dead_letter_events
           SET status = 'discarded'
-        WHERE id = ? AND created_at = ?`,
+        WHERE id = ? AND created_at = ? AND status = 'pending'`,
       [uuidToBuffer(id), createdAt],
     );
+    return res.affectedRows > 0;
   }
 }

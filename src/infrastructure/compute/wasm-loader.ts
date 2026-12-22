@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -53,6 +54,8 @@ export type WasmExports = {
     outMaxLen: number,
     outLenPtr: number,
   ) => number;
+  add_scaled: (a: number, b: number, scale: number) => number;
+  fibonacci: (n: number) => number;
 };
 
 export type WasmErrorDetail = {
@@ -121,13 +124,35 @@ export class LoadedWasm {
   }
 }
 
+async function verifyWasmChecksum(absolutePath: string, bytes: Buffer): Promise<void> {
+  let expected = process.env.WASM_COMPUTE_SHA256?.trim().toLowerCase() ?? '';
+  if (!expected) {
+    try {
+      const raw = await readFile(/*turbopackIgnore: true*/ `${absolutePath}.sha256`, 'utf8');
+      expected = raw.trim().split(/\s+/)[0]?.toLowerCase() ?? '';
+    } catch {
+      // No sidecar checksum file present; rely on WasmComputeAdapter.selfTest.
+      return;
+    }
+  }
+  if (!/^[0-9a-f]{64}$/.test(expected)) {
+    throw new Error(`Invalid WASM SHA-256 checksum format for ${absolutePath}`);
+  }
+  const actual = createHash('sha256').update(bytes).digest('hex');
+  if (!timingSafeEqual(Buffer.from(actual, 'hex'), Buffer.from(expected, 'hex'))) {
+    throw new Error(`WASM SHA-256 checksum mismatch for ${absolutePath}: expected ${expected}, got ${actual}`);
+  }
+}
+
 /**
  * Load and instantiate the bare wasm32 compute module once.
  * Uses process.cwd() so path resolution works across Next.js/tsx workers.
+ * Verifies SHA-256 checksum against WASM_COMPUTE_SHA256 or `<wasmPath>.sha256` when present.
  */
 export async function loadWasm(wasmPath: string): Promise<LoadedWasm> {
   const absolute = path.resolve(/*turbopackIgnore: true*/ process.cwd(), wasmPath);
   const bytes = await readFile(/*turbopackIgnore: true*/ absolute);
+  await verifyWasmChecksum(absolute, bytes);
   const { instance } = await WebAssembly.instantiate(new Uint8Array(bytes));
   const exports = instance.exports as unknown as WasmExports;
   return new LoadedWasm(exports);

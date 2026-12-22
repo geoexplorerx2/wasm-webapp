@@ -35,4 +35,8 @@ export class PayloadManager {
     await this.storage.putObject(key, body, contentType);
     return { driver: 'minio', inline: null, objectKey: key, sizeBytes: body.length, hash };
   }
+
+  async remove(objectKey: string): Promise<void> {
+    await this.storage.removeObject(objectKey);
+  }
 }

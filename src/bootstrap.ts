@@ -1,4 +1,4 @@
-import { config } from './config';
+import { assertSecurityConfig, config } from './config';
 import { createPool, closePool, type DbPool } from './infrastructure/db/connection';
 import { MySqlPlanRepository } from './infrastructure/db/repositories/plan.repository';
 import { MySqlTenantRepository } from './infrastructure/db/repositories/tenant.repository';
@@ -97,6 +97,7 @@ export type AppContext = {
 
 /** Composition root — wires all adapters into the application use cases. */
 export async function bootstrap(): Promise<AppContext> {
+  assertSecurityConfig();
   const pool = createPool();
   const redis = createRedis();
   const logger = new ConsoleLogger();
@@ -127,7 +128,7 @@ export async function bootstrap(): Promise<AppContext> {
   const ruleEvaluator = new RuleEvaluator(compute);
   const resolution = new ConfigResolution();
   const payloadManager = new PayloadManager(storage, compute, config.payload.inlineThresholdBytes, 'events');
-  const quota = new QuotaService(endpoints, destinations, events);
+  const quota = new QuotaService(endpoints, destinations, events, tenantSubscriptions);
   const pricing = new RegionalPricingService();
   const apiKeyAuth = new ApiKeyAuthService(apiKeys, tenants, compute);
   const sessionAuth = new SessionAuthService(users, userSessions, tenants, compute);
@@ -147,6 +148,7 @@ export async function bootstrap(): Promise<AppContext> {
     rateLimiter,
     queue,
     logger,
+    tenantSubscriptions,
   );
 
   const processDelivery = new ProcessDeliveryUseCase(
@@ -206,6 +208,11 @@ let appPromise: Promise<AppContext> | null = null;
 
 /** Lazily-created singleton for long-lived server processes (e.g. API routes). */
 export function getApp(): Promise<AppContext> {
-  if (!appPromise) appPromise = bootstrap();
+  if (!appPromise) {
+    appPromise = bootstrap().catch((err) => {
+      appPromise = null;
+      throw err;
+    });
+  }
   return appPromise;
 }

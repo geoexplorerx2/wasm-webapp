@@ -42,6 +42,7 @@ export interface TenantRepository {
 
 export interface ApiKeyRepository {
   findByPrefix(prefix: string): Promise<ApiKey | null>;
+  findAllByPrefix(prefix: string): Promise<ApiKey[]>;
   create(data: Omit<ApiKey, 'id' | 'lastUsedAt' | 'revokedAt' | 'createdAt' | 'updatedAt'>): Promise<ApiKey>;
   touchLastUsed(id: number): Promise<void>;
 }
@@ -125,6 +126,12 @@ export interface WebhookEventRepository {
   create(event: WebhookEvent): Promise<void>;
   /** When `createdAt` is omitted, the lookup falls back to `WHERE id = ?` (scans partitions). */
   findById(id: Uuid, createdAt?: string): Promise<WebhookEvent | null>;
+  /** Durable idempotency fallback using `idx_ev_endpoint_idem_time` with partition pruning. */
+  findByEndpointIdempotencyKey(
+    endpointId: number,
+    idempotencyKey: string,
+    sinceUtc6: string,
+  ): Promise<WebhookEvent | null>;
   listByTenant(
     tenantId: number,
     opts?: { endpointId?: number; status?: EventStatus; limit?: number; offset?: number },
@@ -154,6 +161,7 @@ export interface DeadLetterRepository {
     opts?: { status?: DeadLetterStatus; destinationId?: number; limit?: number; offset?: number },
   ): Promise<DeadLetterEvent[]>;
   findPendingByEventAndDestination(eventId: Uuid, destinationId: number): Promise<DeadLetterEvent | null>;
-  markReplayed(id: Uuid, createdAt: string, replayedAt: string, replayAttemptId: Uuid): Promise<void>;
-  markDiscarded(id: Uuid, createdAt: string): Promise<void>;
+  markReplayed(id: Uuid, createdAt: string, replayedAt: string, replayAttemptId: Uuid): Promise<boolean>;
+  revertReplay(id: Uuid, createdAt: string, replayAttemptId: Uuid): Promise<boolean>;
+  markDiscarded(id: Uuid, createdAt: string): Promise<boolean>;
 }

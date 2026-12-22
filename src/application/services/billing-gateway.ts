@@ -1,4 +1,5 @@
 import type { BillingStatus } from '../../domain/entities';
+import { ForbiddenError } from '../../lib/errors';
 import { ulid } from '../../lib/uuid';
 
 export type CheckoutRequest = {
@@ -37,6 +38,15 @@ const REGION_GATEWAY: Record<string, string> = {
  */
 export class SimulatedRegionalBillingGateway implements BillingGateway {
   async checkout(req: CheckoutRequest): Promise<CheckoutResult> {
+    if (
+      process.env.NODE_ENV === 'production' &&
+      process.env.ALLOW_SIMULATED_BILLING !== 'true'
+    ) {
+      throw new ForbiddenError(
+        'Simulated billing gateway is disabled in production; configure a real provider',
+      );
+    }
+
     const provider = REGION_GATEWAY[req.region.toUpperCase()] ?? 'stripe-global-sim';
     const providerRef = `${provider}_${ulid()}`;
     const billingStatus: BillingStatus =

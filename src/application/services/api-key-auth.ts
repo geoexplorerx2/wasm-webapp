@@ -31,13 +31,19 @@ export class ApiKeyAuthService {
     }
 
     const prefix = token.slice(0, KEY_PREFIX_LEN);
-    const record = await this.apiKeys.findByPrefix(prefix);
-    if (!record) {
+    const candidates = await this.apiKeys.findAllByPrefix(prefix);
+    if (candidates.length === 0) {
       throw new UnauthorizedError('Invalid API key');
     }
 
     const tokenHash = this.compute.sha256(Buffer.from(token, 'utf8'));
-    if (!this.compute.constantTimeEqual(tokenHash, record.keyHash)) {
+    let record = null;
+    for (const candidate of candidates) {
+      if (this.compute.constantTimeEqual(tokenHash, candidate.keyHash)) {
+        record = candidate;
+      }
+    }
+    if (!record) {
       throw new UnauthorizedError('Invalid API key');
     }
 

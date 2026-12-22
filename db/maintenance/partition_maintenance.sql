@@ -54,6 +54,12 @@ BEGIN
     DECLARE v_boundary VARCHAR(10);
     DECLARE v_sql      VARCHAR(1024);
 
+    -- Allowlist table name before constructing dynamic DDL.
+    IF p_table IS NULL OR p_table NOT IN ('webhook_events', 'delivery_attempts', 'dead_letter_events') THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'sp_ensure_future_partitions: disallowed table name';
+    END IF;
+
     -- Highest existing partition boundary (first-of-month DATE literal).
     SELECT MAX(STR_TO_DATE(LEFT(TRIM(BOTH CHAR(39) FROM PARTITION_DESCRIPTION), 10), '%Y-%m-%d'))
       INTO v_last
@@ -116,6 +122,12 @@ BEGIN
          ORDER BY partition_name;
 
     DECLARE CONTINUE HANDLER FOR NOT FOUND SET done = 1;
+
+    -- Allowlist table name before constructing dynamic DDL.
+    IF p_table IS NULL OR p_table NOT IN ('webhook_events', 'delivery_attempts', 'dead_letter_events') THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'sp_drop_expired_partitions: disallowed table name';
+    END IF;
 
     IF p_retain_months < 1 THEN
         SIGNAL SQLSTATE '45000'
