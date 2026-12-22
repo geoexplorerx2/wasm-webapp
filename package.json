@@ -11,6 +11,8 @@
     "typecheck": "tsc --noEmit",
     "worker": "tsx src/worker/index.ts",
     "dev:worker": "tsx watch src/worker/index.ts",
+    "maintain:partitions": "tsx scripts/maintain-partitions.ts",
+    "test": "tsx --test tests/*.test.ts",
     "dev:all": "bash infra/scripts/start-dev.sh"
   },
   "dependencies": {

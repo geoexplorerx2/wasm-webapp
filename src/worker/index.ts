@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { Worker } from 'bullmq';
 import { config } from '../config';
 import { bootstrap } from '../bootstrap';
+import { runPartitionMaintenance } from '../infrastructure/db/partition-maintenance';
 import { bullMqConnection } from '../infrastructure/redis/client';
 import type { DeliveryJobData } from '../domain/ports/infrastructure';
 
@@ -26,8 +27,37 @@ async function main(): Promise<void> {
     app.logger.error('worker error', { error: err.message });
   });
 
+  const monthsAhead = process.env.PARTITION_MONTHS_AHEAD
+    ? Number.parseInt(process.env.PARTITION_MONTHS_AHEAD, 10)
+    : 12;
+  const dropExpired = process.env.PARTITION_DROP_EXPIRED === 'true';
+  const retainMonths = process.env.PARTITION_RETAIN_MONTHS
+    ? Number.parseInt(process.env.PARTITION_RETAIN_MONTHS, 10)
+    : undefined;
+
+  const maintainPartitions = async (): Promise<void> => {
+    try {
+      await runPartitionMaintenance(app.pool, {
+        monthsAhead,
+        dropExpired,
+        retainMonths,
+        logger: app.logger,
+      });
+    } catch (err) {
+      app.logger.warn('partition maintenance skipped/failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
+
+  // Run once on startup and daily thereafter to prevent the 2028-01-01 partition cliff.
+  await maintainPartitions();
+  const maintenanceTimer = setInterval(() => void maintainPartitions(), 24 * 60 * 60 * 1000);
+  maintenanceTimer.unref();
+
   const shutdown = async (signal: string): Promise<void> => {
     app.logger.info('shutting down', { signal });
+    clearInterval(maintenanceTimer);
     await worker.close();
     await app.close();
     process.exit(0);

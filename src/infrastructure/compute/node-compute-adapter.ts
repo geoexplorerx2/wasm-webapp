@@ -174,6 +174,24 @@ export class NodeCryptoComputeAdapter implements ComputeAdapter {
     }
   }
 
+  addScaled(a: number, b: number, scale: number): number {
+    return ((Math.trunc(a) + Math.trunc(b)) * Math.trunc(scale)) | 0;
+  }
+
+  fibonacci(n: number): number {
+    const target = Math.trunc(n);
+    if (target <= 0) return 0;
+    if (target === 1) return 1;
+    let prev = 0;
+    let curr = 1;
+    for (let i = 2; i <= target; i++) {
+      const next = (prev + curr) | 0;
+      prev = curr;
+      curr = next;
+    }
+    return curr;
+  }
+
   private strictEqual(a: unknown, b: unknown): boolean {
     if (a === undefined || b === undefined) return false;
     if (a === null || b === null) return a === b;

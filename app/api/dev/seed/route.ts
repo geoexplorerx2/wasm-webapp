@@ -125,6 +125,7 @@ async function seedDemoTenant(request: Request): Promise<Response> {
         signatureHeader: null,
         filterRuleId: null,
         validationRuleId: null,
+        transformRuleId: null,
         retryPolicy: DEFAULT_RETRY_POLICY,
         timeoutMs: 5000,
         rateLimit: null,
@@ -143,6 +144,7 @@ async function seedDemoTenant(request: Request): Promise<Response> {
         enabled: true,
         filterRuleId: rule.id,
         validationRuleId: null,
+        transformRuleId: null,
         retryPolicy: null,
         rateLimit: null,
       }));

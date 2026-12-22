@@ -1,16 +1,26 @@
 import { randomBytes } from 'node:crypto';
+import type { ResultSetHeader } from 'mysql2/promise';
 import { resolveSupportedLocale, normalizeTimezone } from '../../../../i18n';
 import { resolveRequestLocalization } from '../../../../src/application/services/localization';
-import { buildSessionCookie, hashPassword } from '../../../../src/application/services/session-auth';
+import {
+  buildSessionCookie,
+  hashPassword,
+  SESSION_TTL_SECONDS,
+} from '../../../../src/application/services/session-auth';
 import { getApp } from '../../../../src/bootstrap';
 import { nowUtc6, toMySqlUtc6 } from '../../../../src/lib/datetime';
 import { ConflictError, NotFoundError, ValidationError } from '../../../../src/lib/errors';
 import { ulid } from '../../../../src/lib/uuid';
-import { handleApiError, parseJsonBody } from '../../../../src/presentation/api-helpers';
+import {
+  assertSameOriginForCookieAuth,
+  handleApiError,
+  parseJsonBody,
+} from '../../../../src/presentation/api-helpers';
 
 export async function POST(request: Request): Promise<Response> {
   const reqLoc = resolveRequestLocalization(request);
   try {
+    assertSameOriginForCookieAuth(request);
     const app = await getApp();
     const body = await parseJsonBody(request);
 
@@ -55,76 +65,101 @@ export async function POST(request: Request): Promise<Response> {
       .slice(0, 48);
     const slug = `${slugBase || 'tenant'}-${tenantUlid.slice(-8).toLowerCase()}`;
 
-    const tenant = await app.repos.tenants.create({
-      ulid: tenantUlid,
-      name: tenantName,
-      slug,
-      planId: plan.id,
-      status: 'active',
+    const resolvedPrice = app.services.pricing.resolvePlanPrice(
+      plan,
+      { locale, metadata: { region } },
+      region,
       locale,
-      timezone,
-      quotaLimits: null,
-      metadata: { region },
-    });
-
-    const user = await app.repos.users.create({
-      tenantId: tenant.id,
-      email,
-      passwordHash: hashPassword(password),
-      fullName,
-      role: 'owner',
-      status: 'active',
-    });
-
-    const now = new Date();
-    const periodEnd = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-    const resolvedPrice = app.services.pricing.resolvePlanPrice(plan, tenant, region, locale);
+    );
     const checkout = await app.services.billing.checkout({
-      tenantId: tenant.id,
+      tenantId: 0,
       planCode: plan.code,
       region: resolvedPrice?.region ?? region,
       currency: resolvedPrice?.currency ?? 'USD',
       amountCents: resolvedPrice?.amountCents ?? 0,
     });
 
-    await app.repos.tenantSubscriptions.upsert({
-      tenantId: tenant.id,
-      planId: plan.id,
-      billingStatus: checkout.billingStatus,
-      billingProviderRef: checkout.providerRef,
-      currentPeriodStart: nowUtc6(),
-      currentPeriodEnd: toMySqlUtc6(periodEnd),
-    });
-
     const initialApiKey = `sp_live_${randomBytes(24).toString('hex')}`;
     const keyHash = app.compute.sha256(Buffer.from(initialApiKey, 'utf8'));
-    await app.repos.apiKeys.create({
-      tenantId: tenant.id,
-      name: 'default-owner-key',
-      keyPrefix: initialApiKey.slice(0, 12),
-      keyHash,
-      scopes: ['*'],
-      status: 'active',
-      expiresAt: null,
-    });
+    const sessionToken = randomBytes(32).toString('hex');
+    const sessionTokenHash = app.compute.sha256(Buffer.from(sessionToken, 'utf8'));
+    const now = new Date();
+    const periodStart = nowUtc6();
+    const periodEnd = toMySqlUtc6(new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000));
+    const sessionExpiresAt = toMySqlUtc6(new Date(now.getTime() + SESSION_TTL_SECONDS * 1000));
 
-    const session = await app.services.sessionAuth.createSession(user.id);
+    const conn = await app.pool.getConnection();
+    let tenantId: number;
+    let userId: number;
+    try {
+      await conn.beginTransaction();
+
+      const [tenantRes] = await conn.execute<ResultSetHeader>(
+        `INSERT INTO tenants (ulid, name, slug, plan_id, status, locale, timezone, quota_limits, metadata)
+         VALUES (?,?,?,?,?,?,?,?,?)`,
+        [
+          tenantUlid,
+          tenantName,
+          slug,
+          plan.id,
+          'active',
+          locale,
+          timezone,
+          null,
+          JSON.stringify({ region }),
+        ],
+      );
+      tenantId = tenantRes.insertId;
+
+      const [userRes] = await conn.execute<ResultSetHeader>(
+        `INSERT INTO users (tenant_id, email, password_hash, full_name, role, status)
+         VALUES (?,?,?,?,?,?)`,
+        [tenantId, email, hashPassword(password), fullName, 'owner', 'active'],
+      );
+      userId = userRes.insertId;
+
+      await conn.execute<ResultSetHeader>(
+        `INSERT INTO tenant_subscriptions
+           (tenant_id, plan_id, billing_status, billing_provider_ref, current_period_start, current_period_end)
+         VALUES (?,?,?,?,?,?)`,
+        [tenantId, plan.id, checkout.billingStatus, checkout.providerRef, periodStart, periodEnd],
+      );
+
+      await conn.execute<ResultSetHeader>(
+        `INSERT INTO api_keys (tenant_id, name, key_prefix, key_hash, scopes, status, expires_at)
+         VALUES (?,?,?,?,?,?,?)`,
+        [tenantId, 'default-owner-key', initialApiKey.slice(0, 12), keyHash, JSON.stringify(['*']), 'active', null],
+      );
+
+      await conn.execute<ResultSetHeader>(
+        `INSERT INTO user_sessions (user_id, token_hash, expires_at)
+         VALUES (?,?,?)`,
+        [userId, sessionTokenHash, sessionExpiresAt],
+      );
+
+      await conn.commit();
+    } catch (txErr) {
+      await conn.rollback();
+      throw txErr;
+    } finally {
+      conn.release();
+    }
 
     return new Response(
       JSON.stringify({
         user: {
-          id: user.id,
-          email: user.email,
-          fullName: user.fullName,
-          role: user.role,
-          tenantId: user.tenantId,
+          id: userId,
+          email,
+          fullName,
+          role: 'owner',
+          tenantId,
         },
         tenant: {
-          id: tenant.id,
-          name: tenant.name,
-          locale: tenant.locale,
-          timezone: tenant.timezone,
-          planId: tenant.planId,
+          id: tenantId,
+          name: tenantName,
+          locale,
+          timezone,
+          planId: plan.id,
         },
         initialApiKey,
       }),
@@ -132,7 +167,7 @@ export async function POST(request: Request): Promise<Response> {
         status: 201,
         headers: {
           'Content-Type': 'application/json',
-          'Set-Cookie': buildSessionCookie(session.token),
+          'Set-Cookie': buildSessionCookie(sessionToken),
         },
       },
     );

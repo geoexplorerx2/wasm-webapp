@@ -1,3 +1,4 @@
+import { resolveRequestLocalization } from '../../../../src/application/services/localization';
 import type { Rule, RuleKind } from '../../../../src/domain/entities';
 import { NotFoundError, ValidationError } from '../../../../src/lib/errors';
 import {
@@ -13,8 +14,10 @@ export async function GET(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ): Promise<Response> {
+  let locale: string = resolveRequestLocalization(request).locale;
   try {
-    const { app, auth } = await authenticateRequest(request, 'rules:read');
+    const { app, auth, loc } = await authenticateRequest(request, 'rules:read');
+    locale = loc.locale;
     const id = parsePositiveIntId((await context.params).id, 'rule id');
     const item = await app.repos.rules.findById(id);
     if (!item || item.tenantId !== auth.tenantId) {
@@ -22,7 +25,7 @@ export async function GET(
     }
     return Response.json(item);
   } catch (err) {
-    return handleApiError(err);
+    return handleApiError(err, locale);
   }
 }
 
@@ -30,8 +33,10 @@ export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ): Promise<Response> {
+  let locale: string = resolveRequestLocalization(request).locale;
   try {
-    const { app, auth } = await authenticateRequest(request, 'rules:write');
+    const { app, auth, loc } = await authenticateRequest(request, 'rules:write');
+    locale = loc.locale;
     const id = parsePositiveIntId((await context.params).id, 'rule id');
     const body = await parseJsonBody(request);
 
@@ -62,7 +67,7 @@ export async function PATCH(
     if (!updated) throw new NotFoundError('Rule not found');
     return Response.json(updated);
   } catch (err) {
-    return handleApiError(err);
+    return handleApiError(err, locale);
   }
 }
 
@@ -70,13 +75,15 @@ export async function DELETE(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ): Promise<Response> {
+  let locale: string = resolveRequestLocalization(request).locale;
   try {
-    const { app, auth } = await authenticateRequest(request, 'rules:write');
+    const { app, auth, loc } = await authenticateRequest(request, 'rules:write');
+    locale = loc.locale;
     const id = parsePositiveIntId((await context.params).id, 'rule id');
     const deleted = await app.repos.rules.delete(id, auth.tenantId);
     if (!deleted) throw new NotFoundError('Rule not found');
     return Response.json({ deleted: true });
   } catch (err) {
-    return handleApiError(err);
+    return handleApiError(err, locale);
   }
 }

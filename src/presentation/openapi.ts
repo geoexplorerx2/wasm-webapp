@@ -13,6 +13,7 @@ export function buildOpenApiSpec(serverUrl = '/'): Record<string, unknown> {
     },
     servers: [{ url: serverUrl }],
     tags: [
+      { name: 'Auth', description: 'User registration, session login/logout, and current identity' },
       { name: 'Webhooks', description: 'Inbound webhook ingestion endpoints' },
       { name: 'Endpoints', description: 'Inbound endpoint management' },
       { name: 'Destinations', description: 'Outbound destination management' },
@@ -22,9 +23,86 @@ export function buildOpenApiSpec(serverUrl = '/'): Record<string, unknown> {
       { name: 'Plans & Billing', description: 'Regional pricing plans and tenant quota inspection' },
       { name: 'Dead Letters', description: 'Dead-letter queue inspection, replay, and discard' },
       { name: 'Compute', description: 'Server-side C++/WASM compute demo' },
-      { name: 'Documentation', description: 'OpenAPI specification' },
+      { name: 'Dev', description: 'Development-only seed and echo sink endpoints (disabled in production)' },
+      { name: 'Documentation', description: 'OpenAPI specification and Swagger UI' },
     ],
     paths: {
+      '/api/auth/register': {
+        post: {
+          tags: ['Auth'],
+          summary: 'Register a new user, tenant, subscription, initial API key, and session',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['email', 'password', 'fullName'],
+                  properties: {
+                    email: { type: 'string', format: 'email' },
+                    password: { type: 'string', minLength: 8 },
+                    fullName: { type: 'string' },
+                    tenantName: { type: 'string' },
+                    planCode: { type: 'string', default: 'free' },
+                    locale: { type: 'string', enum: ['en_US', 'fa_IR', 'tr_TR'] },
+                    timezone: { type: 'string' },
+                    region: { type: 'string' },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '201': { description: 'User, tenant, initial API key, and session cookie created.' },
+            '409': { description: 'Email already registered.' },
+            '422': { description: 'Validation error.' },
+          },
+        },
+      },
+      '/api/auth/login': {
+        post: {
+          tags: ['Auth'],
+          summary: 'Authenticate with email/password and establish sp_session cookie',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['email', 'password'],
+                  properties: {
+                    email: { type: 'string', format: 'email' },
+                    password: { type: 'string' },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': { description: 'Authenticated; Set-Cookie sp_session returned.' },
+            '401': { description: 'Invalid credentials.' },
+          },
+        },
+      },
+      '/api/auth/logout': {
+        post: {
+          tags: ['Auth'],
+          summary: 'Revoke current session and clear sp_session cookie',
+          security: [{ SessionCookieAuth: [] }],
+          responses: { '200': { description: 'Logged out.' } },
+        },
+      },
+      '/api/auth/me': {
+        get: {
+          tags: ['Auth'],
+          summary: 'Inspect current session-authenticated user and tenant',
+          security: [{ SessionCookieAuth: [] }],
+          responses: {
+            '200': { description: 'Current user and tenant details.' },
+            '401': { description: 'Missing, invalid, or expired session cookie.' },
+          },
+        },
+      },
       '/api/webhooks/{endpointKey}': {
         post: {
           tags: ['Webhooks'],
@@ -139,6 +217,7 @@ export function buildOpenApiSpec(serverUrl = '/'): Record<string, unknown> {
         post: {
           tags: ['Dead Letters'],
           summary: 'Replay a pending dead-letter event',
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }, { SessionCookieAuth: [] }],
           description:
             'Marks a pending dead_letter_events row as replayed and enqueues a new delivery attempt (is_replay = 1) onto the BullMQ delivery queue.',
           parameters: [
@@ -148,6 +227,20 @@ export function buildOpenApiSpec(serverUrl = '/'): Record<string, unknown> {
               required: true,
               description: '32-character lowercase hex UUIDv7 of the dead_letter_events row.',
               schema: { type: 'string', pattern: '^[0-9a-f]{32}$' },
+            },
+            {
+              name: 'createdAt',
+              in: 'query',
+              required: false,
+              description: 'Optional DATETIME(6) partition pruning hint for dead_letter_events.',
+              schema: { type: 'string' },
+            },
+            {
+              name: 'eventCreatedAt',
+              in: 'query',
+              required: false,
+              description: 'Optional DATETIME(6) partition pruning hint for webhook_events.',
+              schema: { type: 'string' },
             },
           ],
           responses: {
@@ -402,13 +495,20 @@ export function buildOpenApiSpec(serverUrl = '/'): Record<string, unknown> {
         post: {
           tags: ['Dead Letters'],
           summary: 'Discard a pending dead-lettered delivery',
-          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
+          security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }, { SessionCookieAuth: [] }],
           parameters: [
             {
               name: 'id',
               in: 'path',
               required: true,
               schema: { type: 'string', pattern: '^[0-9a-f]{32}$' },
+            },
+            {
+              name: 'createdAt',
+              in: 'query',
+              required: false,
+              description: 'Optional DATETIME(6) partition pruning hint for dead_letter_events.',
+              schema: { type: 'string' },
             },
           ],
           responses: {
@@ -567,6 +667,81 @@ export function buildOpenApiSpec(serverUrl = '/'): Record<string, unknown> {
           },
         },
       },
+      '/api/dev/seed': {
+        get: {
+          tags: ['Dev'],
+          summary: 'Seed demo tenant, API key, endpoint, destination, rule, and subscription (non-production only)',
+          responses: {
+            '200': { description: 'Demo tenant seeded.' },
+            '404': { description: 'Disabled in production.' },
+          },
+        },
+        post: {
+          tags: ['Dev'],
+          summary: 'Seed demo tenant, API key, endpoint, destination, rule, and subscription (non-production only)',
+          responses: {
+            '200': { description: 'Demo tenant seeded.' },
+            '404': { description: 'Disabled in production.' },
+          },
+        },
+      },
+      '/api/dev/echo': {
+        get: {
+          tags: ['Dev'],
+          summary: 'Echo service health check (non-production only)',
+          responses: {
+            '200': { description: 'Echo sink ready.' },
+            '404': { description: 'Disabled in production.' },
+          },
+        },
+        post: {
+          tags: ['Dev'],
+          summary: 'Local webhook echo sink (non-production only)',
+          responses: {
+            '200': { description: 'Echoed headers and payload.' },
+            '404': { description: 'Disabled in production.' },
+          },
+        },
+      },
+      '/api/docs': {
+        get: {
+          tags: ['Documentation'],
+          summary: 'Serve Swagger UI HTML page',
+          responses: {
+            '200': {
+              description: 'HTML document hosting Swagger UI.',
+              content: { 'text/html': { schema: { type: 'string' } } },
+            },
+          },
+        },
+      },
+      '/api/docs/assets/{file}': {
+        get: {
+          tags: ['Documentation'],
+          summary: 'Serve allowlisted offline swagger-ui-dist static assets',
+          parameters: [
+            {
+              name: 'file',
+              in: 'path',
+              required: true,
+              schema: {
+                type: 'string',
+                enum: [
+                  'swagger-ui.css',
+                  'swagger-ui-bundle.js',
+                  'swagger-ui-standalone-preset.js',
+                  'favicon-32x32.png',
+                  'favicon-16x16.png',
+                ],
+              },
+            },
+          ],
+          responses: {
+            '200': { description: 'Static asset bytes.' },
+            '404': { description: 'Asset not allowlisted.' },
+          },
+        },
+      },
       '/api/openapi.json': {
         get: {
           tags: ['Documentation'],
@@ -588,6 +763,7 @@ export function buildOpenApiSpec(serverUrl = '/'): Record<string, unknown> {
       securitySchemes: {
         BearerAuth: { type: 'http', scheme: 'bearer' },
         ApiKeyAuth: { type: 'apiKey', in: 'header', name: 'x-api-key' },
+        SessionCookieAuth: { type: 'apiKey', in: 'cookie', name: 'sp_session' },
       },
       schemas: {
         IngestResponse: {

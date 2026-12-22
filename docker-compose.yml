@@ -16,7 +16,7 @@ services:
     memswap_limit: 1024m
     pids_limit: 256
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysqladmin ping -h 127.0.0.1 -uroot --silent"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -24,9 +24,12 @@ services:
     networks:
       - data_net
 
+  # Deferred DBaaS service (not yet wired to application control plane).
+  # Start explicitly with: docker compose --profile dbaas up -d
   postgres:
     image: pgvector/pgvector:pg16
     container_name: smart_platform_postgres
+    profiles: ["dbaas"]
     restart: unless-stopped
     command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
     environment:
@@ -51,10 +54,11 @@ services:
     networks:
       - data_net
 
+  # Deferred DBaaS pooler (requires --profile dbaas or --profile pooling).
   pgbouncer:
     image: edoburu/pgbouncer:latest
     container_name: smart_platform_pgbouncer
-    profiles: ["pooling"]
+    profiles: ["dbaas", "pooling"]
     restart: unless-stopped
     depends_on:
       postgres:
@@ -105,7 +109,7 @@ services:
     memswap_limit: 384m
     pids_limit: 128
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -113,9 +117,11 @@ services:
     networks:
       - platform_net
 
+  # Deferred DBaaS vector database (not yet wired to application control plane).
   qdrant:
     image: qdrant/qdrant:latest
     container_name: smart_platform_qdrant
+    profiles: ["dbaas"]
     restart: unless-stopped
     environment:
       QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:-change-me-qdrant-key}

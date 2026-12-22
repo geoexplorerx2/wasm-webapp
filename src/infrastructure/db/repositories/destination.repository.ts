@@ -18,6 +18,7 @@ type DestinationRow = RowDataPacket & {
   signature_header: string | null;
   filter_rule_id: number | null;
   validation_rule_id: number | null;
+  transform_rule_id?: number | null;
   retry_policy: RetryPolicy;
   timeout_ms: number;
   rate_limit: RateLimit | null;
@@ -42,6 +43,7 @@ function map(row: DestinationRow): Destination {
     signatureHeader: row.signature_header,
     filterRuleId: row.filter_rule_id,
     validationRuleId: row.validation_rule_id,
+    transformRuleId: row.transform_rule_id ?? null,
     retryPolicy: mapRetryPolicy(row.retry_policy),
     timeoutMs: row.timeout_ms,
     rateLimit: mapRateLimit(row.rate_limit),
@@ -76,9 +78,9 @@ export class MySqlDestinationRepository implements DestinationRepository {
     const [res] = await this.pool.execute<ResultSetHeader>(
       `INSERT INTO destinations
          (tenant_id, name, url, method, custom_headers, signing_algorithm, signing_secret_enc, signing_secret_kid,
-          signature_header, filter_rule_id, validation_rule_id, retry_policy, timeout_ms, rate_limit,
-          max_payload_bytes, status, metadata)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          signature_header, filter_rule_id, validation_rule_id, transform_rule_id, retry_policy, timeout_ms,
+          rate_limit, max_payload_bytes, status, metadata)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [
         data.tenantId,
         data.name,
@@ -91,6 +93,7 @@ export class MySqlDestinationRepository implements DestinationRepository {
         data.signatureHeader,
         data.filterRuleId,
         data.validationRuleId,
+        data.transformRuleId,
         JSON.stringify(data.retryPolicy),
         data.timeoutMs,
         data.rateLimit ? JSON.stringify(data.rateLimit) : null,
@@ -120,6 +123,7 @@ export class MySqlDestinationRepository implements DestinationRepository {
       signatureHeader: ['signature_header', (v) => (v === null ? null : String(v))],
       filterRuleId: ['filter_rule_id', (v) => (v === null ? null : Number(v))],
       validationRuleId: ['validation_rule_id', (v) => (v === null ? null : Number(v))],
+      transformRuleId: ['transform_rule_id', (v) => (v === null ? null : Number(v))],
       retryPolicy: ['retry_policy', (v) => JSON.stringify(v)],
       timeoutMs: ['timeout_ms', (v) => Number(v)],
       rateLimit: ['rate_limit', (v) => (v ? JSON.stringify(v) : null)],

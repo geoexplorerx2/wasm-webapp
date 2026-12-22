@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   DEFAULT_LOCALE,
   DEFAULT_TIMEZONE,
@@ -8,6 +8,7 @@ import {
   localizeError,
   resolveSupportedLocale,
   t,
+  toIntlLocale,
   type SupportedLocale,
 } from '../i18n';
 import { AuthPanel } from './_components/AuthPanel';
@@ -40,30 +41,20 @@ const TABS: Array<{ key: TabKey; labelKey: string }> = [
   { key: 'dlq', labelKey: 'tabDlq' },
 ];
 
-const STORAGE_KEY = 'smart_platform_api_key';
-
-function subscribeStorage(cb: () => void): () => void {
-  window.addEventListener('storage', cb);
-  return () => window.removeEventListener('storage', cb);
-}
-
-function getStoredKey(): string {
-  return window.localStorage.getItem(STORAGE_KEY) ?? '';
-}
-
 export default function Home() {
-  const storedKey = useSyncExternalStore(subscribeStorage, getStoredKey, () => '');
   const [locale, setLocale] = useState<SupportedLocale>(DEFAULT_LOCALE);
   const [timezone, setTimezone] = useState<string>(DEFAULT_TIMEZONE);
   const [region, setRegion] = useState<string>('US');
   const [authMode, setAuthMode] = useState<'session' | 'api_key'>('session');
   const [sessionUser, setSessionUser] = useState<SessionUserView | null>(null);
-  const [apiKeyDraft, setApiKeyDraft] = useState<string | null>(null);
-  const [apiKeyOverride, setApiKeyOverride] = useState<string | null>(null);
+  // Keep API keys strictly in ephemeral memory; never persist full-scope keys to localStorage.
+  const [apiKeyDraft, setApiKeyDraft] = useState<string>('');
+  const [apiKey, setApiKey] = useState<string>('');
+  const [ephemeralInitialKey, setEphemeralInitialKey] = useState<string | null>(null);
+  const [revealInitialKey, setRevealInitialKey] = useState<boolean>(false);
   const [tab, setTab] = useState<TabKey>('overview');
 
-  const apiKey = apiKeyOverride ?? storedKey;
-  const apiKeyInput = apiKeyDraft ?? apiKey;
+  const apiKeyInput = apiKeyDraft;
   const isAuthenticated = authMode === 'session' ? Boolean(sessionUser) : Boolean(apiKey);
 
   const [loading, setLoading] = useState<boolean>(false);
@@ -139,6 +130,12 @@ export default function Home() {
     [authMode, effectiveKey, sessionUser, locale, timezone, region, fetchAllData, handleErr],
   );
 
+  // Sync active locale and writing direction to the root <html> element.
+  useEffect(() => {
+    document.documentElement.lang = toIntlLocale(locale);
+    document.documentElement.dir = getLocaleDir(locale);
+  }, [locale]);
+
   // Check active session cookie on mount.
   useEffect(() => {
     let cancelled = false;
@@ -203,18 +200,18 @@ export default function Home() {
   const handleConnect = () => {
     const trimmed = apiKeyInput.trim();
     if (!trimmed) return;
-    window.localStorage.setItem(STORAGE_KEY, trimmed);
     setNoticeMsg(null);
     setErrorMsg(null);
     setAuthMode('api_key');
     setApiKeyDraft(trimmed);
-    setApiKeyOverride(trimmed);
+    setApiKey(trimmed);
   };
 
   const handleDisconnect = () => {
-    window.localStorage.removeItem(STORAGE_KEY);
-    setApiKeyOverride('');
+    setApiKey('');
     setApiKeyDraft('');
+    setEphemeralInitialKey(null);
+    setRevealInitialKey(false);
     clearData();
     setErrorMsg(null);
     setNoticeMsg(null);
@@ -269,10 +266,10 @@ export default function Home() {
       });
       setSessionUser(data.user);
       setAuthMode('session');
-      window.localStorage.setItem(STORAGE_KEY, data.initialApiKey);
-      setApiKeyDraft(data.initialApiKey);
-      setApiKeyOverride(data.initialApiKey);
-      setNoticeMsg(`${t('initialApiKeyNotice', locale)} ${data.initialApiKey}`);
+      // Show initial API key once in ephemeral state without persisting to browser storage.
+      setEphemeralInitialKey(data.initialApiKey);
+      setRevealInitialKey(false);
+      setNoticeMsg(t('savedNotice', locale));
     } catch (err) {
       handleErr(err);
     } finally {
@@ -302,10 +299,9 @@ export default function Home() {
       if (!res.ok || !data.apiKey) {
         throw new ApiClientError(res.status, data.error ?? 'INTERNAL', data.message ?? '');
       }
-      window.localStorage.setItem(STORAGE_KEY, data.apiKey);
       setAuthMode('api_key');
       setApiKeyDraft(data.apiKey);
-      setApiKeyOverride(data.apiKey);
+      setApiKey(data.apiKey);
       setNoticeMsg(t('savedNotice', locale));
     } catch (err) {
       handleErr(err);
@@ -379,6 +375,38 @@ export default function Home() {
         {noticeMsg && (
           <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
             {noticeMsg}
+          </div>
+        )}
+
+        {ephemeralInitialKey && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+            <div className="flex flex-wrap items-center gap-2">
+              <span>{t('initialApiKeyNotice', locale)}</span>
+              <code className="rounded bg-amber-100 px-2 py-0.5 font-mono text-xs dark:bg-amber-900">
+                {revealInitialKey
+                  ? ephemeralInitialKey
+                  : `${ephemeralInitialKey.slice(0, 12)}${'•'.repeat(16)}`}
+              </code>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setRevealInitialKey((v) => !v)}
+                className="rounded border border-amber-400 px-2 py-0.5 text-xs font-medium hover:bg-amber-100 dark:border-amber-700 dark:hover:bg-amber-900"
+              >
+                {revealInitialKey ? 'Hide' : 'Reveal'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEphemeralInitialKey(null);
+                  setRevealInitialKey(false);
+                }}
+                className="rounded border border-amber-400 px-2 py-0.5 text-xs font-medium hover:bg-amber-100 dark:border-amber-700 dark:hover:bg-amber-900"
+              >
+                Dismiss
+              </button>
+            </div>
           </div>
         )}
 
@@ -537,7 +565,16 @@ export default function Home() {
                 onReplay={(id) =>
                   runAction(
                     async () => {
-                      await apiRequest(`/api/dead-letters/${id}/replay`, { ...opts, method: 'POST' });
+                      const dlq = deadLetters.find((d) => d.id === id);
+                      const ev = dlq ? events.find((e) => e.id === dlq.eventId) : undefined;
+                      await apiRequest(`/api/dead-letters/${id}/replay`, {
+                        ...opts,
+                        method: 'POST',
+                        query: {
+                          createdAt: dlq?.createdAt,
+                          eventCreatedAt: ev?.createdAt,
+                        },
+                      });
                     },
                     'replayedNotice',
                   )
@@ -545,7 +582,14 @@ export default function Home() {
                 onDiscard={(id) =>
                   runAction(
                     async () => {
-                      await apiRequest(`/api/dead-letters/${id}/discard`, { ...opts, method: 'POST' });
+                      const dlq = deadLetters.find((d) => d.id === id);
+                      await apiRequest(`/api/dead-letters/${id}/discard`, {
+                        ...opts,
+                        method: 'POST',
+                        query: {
+                          createdAt: dlq?.createdAt,
+                        },
+                      });
                     },
                     'discardedNotice',
                   )

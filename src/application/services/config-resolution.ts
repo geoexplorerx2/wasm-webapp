@@ -27,7 +27,10 @@ export class ConfigResolution {
     return subscription?.validationRuleId ?? destination.validationRuleId ?? null;
   }
 
-  resolveTransformRuleId(destination: Destination): number | null {
+  resolveTransformRuleId(destination: Destination, subscription?: Subscription | null): number | null {
+    if (subscription?.transformRuleId) return subscription.transformRuleId;
+    if (destination.transformRuleId) return destination.transformRuleId;
+    // Legacy fallback for rows still using destination.metadata.transformRuleId.
     const meta = destination.metadata;
     if (!meta || typeof meta !== 'object') return null;
     const raw = (meta as Record<string, unknown>).transformRuleId;

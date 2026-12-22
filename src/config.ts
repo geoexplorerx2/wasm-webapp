@@ -70,4 +70,17 @@ export const config = {
   },
 };
 
+export const PLACEHOLDER_MASTER_KEY = 'change-me-to-a-long-random-secret';
+
+/** Fail fast in production when MASTER_KEY is missing, weak, or left at the placeholder default. */
+export function assertSecurityConfig(cfg: AppConfig = config): void {
+  if (cfg.env !== 'production') return;
+  const key = cfg.security.masterKey?.trim() ?? '';
+  if (!key || key === PLACEHOLDER_MASTER_KEY || key.length < 16) {
+    throw new Error(
+      'Invalid MASTER_KEY for production: set an explicit non-default secret (>= 16 chars)',
+    );
+  }
+}
+
 export type AppConfig = typeof config;

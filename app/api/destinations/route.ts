@@ -1,3 +1,4 @@
+import { resolveRequestLocalization } from '../../../src/application/services/localization';
 import type { EndpointStatus } from '../../../src/domain/entities';
 import { mapRateLimit, mapRetryPolicy } from '../../../src/infrastructure/db/json-mappers';
 import { NotFoundError, ValidationError } from '../../../src/lib/errors';
@@ -10,18 +11,22 @@ import {
 } from '../../../src/presentation/api-helpers';
 
 export async function GET(request: Request): Promise<Response> {
+  let locale: string = resolveRequestLocalization(request).locale;
   try {
-    const { app, auth } = await authenticateRequest(request, 'destinations:read');
+    const { app, auth, loc } = await authenticateRequest(request, 'destinations:read');
+    locale = loc.locale;
     const items = await app.repos.destinations.listByTenant(auth.tenantId);
-    return Response.json({ items: items.map((d) => serializeDestination(d, auth)) });
+    return Response.json({ items: items.map((d) => serializeDestination(d, loc)) });
   } catch (err) {
-    return handleApiError(err);
+    return handleApiError(err, locale);
   }
 }
 
 export async function POST(request: Request): Promise<Response> {
+  let locale: string = resolveRequestLocalization(request).locale;
   try {
-    const { app, auth } = await authenticateRequest(request, 'destinations:write');
+    const { app, auth, loc } = await authenticateRequest(request, 'destinations:write');
+    locale = loc.locale;
     const body = await parseJsonBody(request);
 
     const name = typeof body.name === 'string' ? body.name.trim() : '';
@@ -44,6 +49,7 @@ export async function POST(request: Request): Promise<Response> {
 
     const filterRuleId = typeof body.filterRuleId === 'number' ? body.filterRuleId : null;
     const validationRuleId = typeof body.validationRuleId === 'number' ? body.validationRuleId : null;
+    const transformRuleId = typeof body.transformRuleId === 'number' ? body.transformRuleId : null;
     if (filterRuleId !== null) {
       const rule = await app.repos.rules.findById(filterRuleId);
       if (!rule || rule.tenantId !== auth.tenantId) throw new ValidationError('Invalid filterRuleId');
@@ -51,6 +57,12 @@ export async function POST(request: Request): Promise<Response> {
     if (validationRuleId !== null) {
       const rule = await app.repos.rules.findById(validationRuleId);
       if (!rule || rule.tenantId !== auth.tenantId) throw new ValidationError('Invalid validationRuleId');
+    }
+    if (transformRuleId !== null) {
+      const rule = await app.repos.rules.findById(transformRuleId);
+      if (!rule || rule.tenantId !== auth.tenantId || rule.kind !== 'transform') {
+        throw new ValidationError('Invalid transformRuleId');
+      }
     }
 
     const signingAlgorithm = typeof body.signingAlgorithm === 'string' ? body.signingAlgorithm : 'none';
@@ -79,6 +91,7 @@ export async function POST(request: Request): Promise<Response> {
       signatureHeader: typeof body.signatureHeader === 'string' ? body.signatureHeader : null,
       filterRuleId,
       validationRuleId,
+      transformRuleId,
       retryPolicy: mapRetryPolicy(body.retryPolicy),
       timeoutMs: typeof body.timeoutMs === 'number' && body.timeoutMs > 0 ? Math.trunc(body.timeoutMs) : 10_000,
       rateLimit: mapRateLimit(body.rateLimit),
@@ -87,8 +100,8 @@ export async function POST(request: Request): Promise<Response> {
       metadata: body.metadata ?? null,
     });
 
-    return Response.json(serializeDestination(created), { status: 201 });
+    return Response.json(serializeDestination(created, loc), { status: 201 });
   } catch (err) {
-    return handleApiError(err);
+    return handleApiError(err, locale);
   }
 }

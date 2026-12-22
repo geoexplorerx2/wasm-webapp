@@ -1,3 +1,4 @@
+import { resolveRequestLocalization } from '../../../src/application/services/localization';
 import type { RuleKind } from '../../../src/domain/entities';
 import { ValidationError } from '../../../src/lib/errors';
 import { authenticateRequest, handleApiError, parseJsonBody } from '../../../src/presentation/api-helpers';
@@ -5,20 +6,24 @@ import { authenticateRequest, handleApiError, parseJsonBody } from '../../../src
 const VALID_KINDS = new Set<RuleKind>(['filter', 'validation', 'transform']);
 
 export async function GET(request: Request): Promise<Response> {
+  let locale: string = resolveRequestLocalization(request).locale;
   try {
-    const { app, auth } = await authenticateRequest(request, 'rules:read');
+    const { app, auth, loc } = await authenticateRequest(request, 'rules:read');
+    locale = loc.locale;
     const kindParam = new URL(request.url).searchParams.get('kind');
     const kind = kindParam && VALID_KINDS.has(kindParam as RuleKind) ? (kindParam as RuleKind) : undefined;
     const items = await app.repos.rules.listByTenant(auth.tenantId, kind);
     return Response.json({ items });
   } catch (err) {
-    return handleApiError(err);
+    return handleApiError(err, locale);
   }
 }
 
 export async function POST(request: Request): Promise<Response> {
+  let locale: string = resolveRequestLocalization(request).locale;
   try {
-    const { app, auth } = await authenticateRequest(request, 'rules:write');
+    const { app, auth, loc } = await authenticateRequest(request, 'rules:write');
+    locale = loc.locale;
     const body = await parseJsonBody(request);
 
     const name = typeof body.name === 'string' ? body.name.trim() : '';
@@ -42,6 +47,6 @@ export async function POST(request: Request): Promise<Response> {
 
     return Response.json(created, { status: 201 });
   } catch (err) {
-    return handleApiError(err);
+    return handleApiError(err, locale);
   }
 }

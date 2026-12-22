@@ -1,3 +1,4 @@
+import { resolveRequestLocalization } from '../../../../src/application/services/localization';
 import type { Endpoint } from '../../../../src/domain/entities';
 import { NotFoundError, ValidationError } from '../../../../src/lib/errors';
 import {
@@ -12,16 +13,18 @@ export async function GET(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ): Promise<Response> {
+  let locale: string = resolveRequestLocalization(request).locale;
   try {
-    const { app, auth } = await authenticateRequest(request, 'endpoints:read');
+    const { app, auth, loc } = await authenticateRequest(request, 'endpoints:read');
+    locale = loc.locale;
     const id = parsePositiveIntId((await context.params).id, 'endpoint id');
     const item = await app.repos.endpoints.findById(id);
     if (!item || item.tenantId !== auth.tenantId || item.status === 'deleted') {
       throw new NotFoundError('Endpoint not found');
     }
-    return Response.json(serializeEndpoint(item));
+    return Response.json(serializeEndpoint(item, loc));
   } catch (err) {
-    return handleApiError(err);
+    return handleApiError(err, locale);
   }
 }
 
@@ -29,8 +32,10 @@ export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ): Promise<Response> {
+  let locale: string = resolveRequestLocalization(request).locale;
   try {
-    const { app, auth } = await authenticateRequest(request, 'endpoints:write');
+    const { app, auth, loc } = await authenticateRequest(request, 'endpoints:write');
+    locale = loc.locale;
     const id = parsePositiveIntId((await context.params).id, 'endpoint id');
     const body = await parseJsonBody(request);
 
@@ -76,9 +81,9 @@ export async function PATCH(
 
     const updated = await app.repos.endpoints.update(id, auth.tenantId, patch);
     if (!updated) throw new NotFoundError('Endpoint not found');
-    return Response.json(serializeEndpoint(updated));
+    return Response.json(serializeEndpoint(updated, loc));
   } catch (err) {
-    return handleApiError(err);
+    return handleApiError(err, locale);
   }
 }
 
@@ -86,13 +91,15 @@ export async function DELETE(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ): Promise<Response> {
+  let locale: string = resolveRequestLocalization(request).locale;
   try {
-    const { app, auth } = await authenticateRequest(request, 'endpoints:write');
+    const { app, auth, loc } = await authenticateRequest(request, 'endpoints:write');
+    locale = loc.locale;
     const id = parsePositiveIntId((await context.params).id, 'endpoint id');
     const deleted = await app.repos.endpoints.softDelete(id, auth.tenantId);
     if (!deleted) throw new NotFoundError('Endpoint not found');
     return Response.json({ deleted: true });
   } catch (err) {
-    return handleApiError(err);
+    return handleApiError(err, locale);
   }
 }
