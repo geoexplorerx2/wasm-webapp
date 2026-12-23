@@ -5,6 +5,7 @@ import { SUPPORTED_LOCALES, t, type SupportedLocale } from '../../i18n';
 const LOCALE_LABEL_KEY: Record<SupportedLocale, string> = {
   en_US: 'localeEn',
   fa_IR: 'localeFa',
+  ar_SA: 'localeAr',
   tr_TR: 'localeTr',
 };
 
